@@ -33,6 +33,8 @@ ensemble inference -> 9-value submission
 - OOF threshold/rule search and weighted model ensemble.
 - Public-test prediction and strict submission-format validation.
 - Versioned `run-manifest-v1` provenance records for data-backed training runs.
+- Path-redacted `training-config-v1` records for resolved single-model and
+  K-fold runs, with legacy flat configuration inspection.
 - Sanitized `dataset-fingerprint-v1` summaries in training manifests.
 - Versioned `checkpoint-v1` model metadata with legacy checkpoint loading.
 - Versioned `oof-v1` per-fold predictions with legacy-compatible validation.
@@ -132,21 +134,23 @@ training job:
     wairc doctor
     wairc doctor --json
 
-Inspect a model, OOF, inference-rule, or STFT cache artifact without exposing
-its local path in the summary:
+Inspect a model, OOF, training-configuration, inference-rule, or STFT cache
+artifact without exposing its local path in the summary:
 
     wairc artifact inspect outputs/models/model.pth --json
+    wairc artifact inspect outputs/models/config.json --json
     wairc artifact validate outputs/rules/best_rule.json
     wairc artifact validate-run outputs/models/run-manifest.json --json
 
 The `validate-run` command checks manifest-declared relative outputs, validates
-linked checkpoint/OOF/rule artifacts, and compares their public class, STFT,
-fold, and OOF-source metadata. When an artifact index is present, it also
-verifies schema-specific exact coverage, type, schema, fold/tag metadata, byte
-size, and SHA-256 digest. V1 covers checkpoints, OOF files, and rules; v2 also
-covers single-model validation probabilities; v3 additionally covers current
-config, history, and K-fold summary files. Auxiliary files remain
-uninterpreted and are validated only for filename and byte-level integrity.
+linked checkpoint/OOF/rule artifacts and versioned training configurations,
+and compares their public run, argument, class, STFT, fold, and OOF-source
+metadata. When an artifact index is present, it also verifies schema-specific
+exact coverage, type, schema, fold/tag metadata, byte size, and SHA-256 digest.
+V1 covers checkpoints, OOF files, and rules; v2 also covers single-model
+validation probabilities; v3 additionally covers current config, history, and
+K-fold summary files. V3 continues to index those JSON files as
+`auxiliary-file`; versioned configuration semantics are validated separately.
 
 Reusable transforms and label helpers are available from the stable Python
 namespace:
@@ -228,6 +232,7 @@ original terms.
 ## Project structure
 
     src/config.py
+    src/training_config_artifact.py
     src/data.py
     src/spectrogram.py
     src/train_spectrogram.py

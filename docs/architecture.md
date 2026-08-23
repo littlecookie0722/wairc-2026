@@ -40,6 +40,7 @@ flowchart LR
 | src/train_spectrogram.py | Single-model training, validation metrics, checkpoint/rule outputs, and run manifest | CLI arguments and checkpoint fields |
 | src/train_spectrogram_kfold.py | Stratified/K-fold training, per-fold checkpoints/OOF files, and run manifest | fold indices, OOF fields, tag naming |
 | src/run_manifest.py | Sanitized `run-manifest-v1` provenance records for training runs | manifest schema and privacy boundary |
+| src/training_config_artifact.py | Path-redacted resolved training configuration records and legacy normalization | `training-config-v1` output schema; not an execution input |
 | src/artifact_index.py | Content-addressed references for manifest-declared training artifacts | `artifact-index-v1`/`artifact-index-v2`/`artifact-index-v3` schemas, output coverage, and path privacy |
 | src/checkpoint.py | Versioned model checkpoint metadata and legacy-compatible loading | `checkpoint-v1` fields and loader validation |
 | src/dataset_fingerprint.py | Root-independent SHA-256 summaries of normalized index metadata and referenced IQ content | `dataset-fingerprint-v1` schema and privacy boundary |
@@ -102,8 +103,10 @@ requested, exactly nine values per prediction, and only integer 0/1 values.
 - The public `RFSample`/`RFNode` contract plus synthetic and competition
   adapters provide an additive interoperability path; the legacy training
   dataset still consumes its existing row/dataframe interface.
-- There is no unified experiment configuration file; the CLI currently
-  dispatches to the existing script arguments.
+- There is no unified executable experiment configuration file; the CLI still
+  dispatches to the existing script arguments. `training-config-v1` records
+  sanitized arguments and resolved run values after parsing, but it is not
+  accepted as training input.
 - The `cpu-smoke` and `robustness-small` synthetic profiles record their fixed
   generator, transform, training, and evaluation inputs in
   `benchmark-manifest-v1`, then write path-safe `benchmark-report-v1` records
@@ -122,10 +125,12 @@ requested, exactly nine values per prediction, and only integer 0/1 values.
   `artifact-index-v1` covers checkpoints, OOF files, and rules; v2 additionally
   covers single-model `validation-predictions-v1` output. Current single-model
   and K-fold training use `artifact-index-v3`, which also content-addresses
-  config, history, and K-fold summary files. The artifact CLI validates linked
-  model-artifact metadata and all indexed file sizes and digests; auxiliary
-  JSON contents are not interpreted. Existing v1, v2, and no-index manifests
-  remain valid.
+  config, history, and K-fold summary files. K-fold manifests declare each
+  per-fold history. The artifact CLI validates linked model-artifact metadata,
+  interprets current `training-config-v1` linkage, and checks all indexed file
+  sizes and digests. V3 still indexes config, history, and summary JSON as
+  schema-free auxiliary entries. Existing v1, v2, and no-index manifests remain
+  valid.
 - Full-data training and public-test inference require competition data and
   are not part of CI.
 - Competition data and trained checkpoints are outside the repository's MIT

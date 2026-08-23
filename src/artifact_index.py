@@ -109,7 +109,7 @@ def file_sha256(path: Path) -> str:
 
 def _resolve_output(output_dir: Path, name: str) -> Path:
     candidate = Path(name)
-    if candidate.is_absolute() or candidate.name != name or name in {".", ".."}:
+    if not name or candidate.is_absolute() or candidate.name != name or name in {".", ".."}:
         raise ValueError("Artifact index output must be a filename in the run directory")
     resolved = (output_dir / candidate).resolve()
     try:

@@ -5,7 +5,34 @@ verified repository changes; they do not imply a release has been published.
 
 ## [Unreleased]
 
-No unreleased changes.
+### Added
+
+- Single-model and K-fold training now write path-redacted
+  `training-config-v1` records containing sanitized arguments and resolved run
+  values. `wairc artifact inspect|validate` recognizes both the versioned
+  records and historical flat configuration snapshots.
+- `wairc artifact validate-run` checks versioned training configuration run,
+  workflow, argument, device, and fold linkage against `run-manifest-v1`.
+
+### Fixed
+
+- K-fold manifests now declare every per-fold history file so the existing
+  `artifact-index-v3` size and SHA-256 checks cover those outputs.
+- New K-fold summary files retain their historical fields but store checkpoint
+  and OOF filenames without local directory components.
+- Run validation rejects directories wherever a manifest declares a file
+  output, including auxiliary configuration, history, and summary roles.
+
+### Compatibility
+
+- Training configuration remains an output record rather than an executable
+  experiment input. Existing CLI defaults and arguments, training behavior,
+  competition data and labels, STFT, fold splitting, threshold search,
+  ensemble inference, checkpoint consumers, and submission serialization are
+  unchanged. Historical flat configuration and K-fold summary files remain
+  readable; current summaries replace absolute `model_path` and `oof_path`
+  values with filenames. The v3 index continues to represent configuration
+  files as `auxiliary-file` entries with no asserted schema.
 
 ## [0.17.0] - 2026-08-23
 
