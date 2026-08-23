@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import json
 import platform
 import re
 import subprocess
@@ -13,8 +12,42 @@ from importlib.metadata import PackageNotFoundError, version as distribution_ver
 from pathlib import Path
 from typing import Any
 
+from .json_utils import dumps_strict_json, load_strict_json
+
 
 RUN_MANIFEST_SCHEMA = "run-manifest-v1"
+RUN_MANIFEST_FIELDS = frozenset(
+    {
+        "schemaVersion",
+        "runId",
+        "status",
+        "createdAt",
+        "finishedAt",
+        "git",
+        "runtime",
+        "data",
+        "transform",
+        "model",
+        "training",
+        "command",
+        "arguments",
+        "outputs",
+        "artifactIndex",
+        "metrics",
+        "error",
+    }
+)
+
+
+def validate_run_manifest_fields(manifest: object) -> dict[str, Any]:
+    """Validate the closed top-level field set shared by readers and writers."""
+    if not isinstance(manifest, dict):
+        raise ValueError("Run manifest must be a JSON object")
+    if manifest.get("schemaVersion") != RUN_MANIFEST_SCHEMA:
+        raise ValueError("Run manifest must use run-manifest-v1 metadata")
+    if set(manifest) - RUN_MANIFEST_FIELDS:
+        raise ValueError("Run manifest contains unsupported fields")
+    return manifest
 
 
 def _validate_run_id(value: object) -> str:
@@ -160,15 +193,16 @@ def _public_arguments(args: dict[str, Any]) -> dict[str, Any]:
 
 
 def write_run_manifest(path: Path, manifest: dict[str, Any]) -> None:
-    if manifest.get("schemaVersion") == RUN_MANIFEST_SCHEMA:
-        _validate_run_id(manifest.get("runId"))
-    path.write_text(json.dumps(manifest, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
+    manifest = validate_run_manifest_fields(manifest)
+    _validate_run_id(manifest.get("runId"))
+    encoded = dumps_strict_json(manifest, indent=2, ensure_ascii=False) + "\n"
+    path.write_text(encoded, encoding="utf-8")
 
 
 def finalize_run_manifest(path: Path, status: str, **updates: Any) -> None:
     if status not in {"completed", "failed"}:
         raise ValueError("status must be 'completed' or 'failed'")
-    manifest = json.loads(path.read_text(encoding="utf-8"))
+    manifest = validate_run_manifest_fields(load_strict_json(path))
     manifest["status"] = status
     manifest["finishedAt"] = _utc_now()
     manifest.update(updates)
@@ -190,7 +224,7 @@ def finalize_run_manifest_with_artifacts(
 
     from .artifact_index import ARTIFACT_INDEX_SCHEMA, build_artifact_index
 
-    manifest = json.loads(Path(path).read_text(encoding="utf-8"))
+    manifest = validate_run_manifest_fields(load_strict_json(Path(path)))
     artifact_index = build_artifact_index(
         manifest.get("runId"),
         Path(path).parent,

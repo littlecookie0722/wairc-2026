@@ -605,6 +605,109 @@ def test_artifact_cli_rejects_unsafe_manifest_summary_fields_without_echoing_val
     assert unsafe_value not in output
 
 
+@pytest.mark.parametrize("location", ("manifest", "index", "entry"))
+def test_validate_run_manifest_rejects_duplicate_json_keys_at_any_depth_without_leaking_values(
+    tmp_path,
+    location,
+):
+    path = _write_manifest(tmp_path, with_index=True)
+    manifest = json.loads(path.read_text(encoding="utf-8"))
+    text = json.dumps(manifest)
+    private_value = r"C:\Users\alice\private\duplicate-value"
+
+    if location == "manifest":
+        needle = '"runId": "demo-run"'
+        replacement = f'{needle}, "runId": {json.dumps(private_value)}'
+    elif location == "index":
+        needle = '"algorithm": "sha256"'
+        replacement = f'{needle}, "algorithm": {json.dumps(private_value)}'
+    else:
+        digest = manifest["artifactIndex"]["artifacts"][0]["sha256"]
+        needle = f'"sha256": "{digest}"'
+        replacement = f'{needle}, "sha256": {json.dumps(private_value)}'
+    assert needle in text
+    path.write_text(text.replace(needle, replacement, 1), encoding="utf-8")
+
+    result = validate_run_manifest(path)
+
+    assert result["valid"] is False
+    assert "not valid unambiguous JSON" in result["error"]
+    _assert_secret_absent(result, private_value)
+    _assert_secret_absent(result, str(tmp_path))
+
+
+@pytest.mark.parametrize("constant", ("NaN", "Infinity", "-Infinity", "1e400", "-1e400"))
+def test_validate_run_manifest_rejects_non_finite_json_numbers(tmp_path, constant):
+    path = _write_manifest(tmp_path)
+    manifest = json.loads(path.read_text(encoding="utf-8"))
+    manifest["metrics"] = {"bestMetric": None}
+    text = json.dumps(manifest).replace('"bestMetric": null', f'"bestMetric": {constant}')
+    path.write_text(text, encoding="utf-8")
+
+    result = validate_run_manifest(path)
+
+    assert result["valid"] is False
+    assert "not valid unambiguous JSON" in result["error"]
+
+
+@pytest.mark.parametrize("location", ("manifest", "index", "entry"))
+def test_validate_run_manifest_rejects_unknown_schema_fields_without_leaking_values(
+    tmp_path,
+    location,
+):
+    path = _write_manifest(tmp_path, with_index=True)
+    manifest = json.loads(path.read_text(encoding="utf-8"))
+    private_value = r"C:\Users\alice\private\unknown-field"
+    if location == "manifest":
+        manifest["privatePath"] = private_value
+        expected_error = "Run manifest contains unsupported fields"
+    elif location == "index":
+        manifest["artifactIndex"]["privatePath"] = private_value
+        expected_error = "artifactIndex fields do not match the declared schema"
+    else:
+        manifest["artifactIndex"]["artifacts"][0]["privatePath"] = private_value
+        expected_error = "artifactIndex entry fields do not match the declared schema"
+    path.write_text(json.dumps(manifest), encoding="utf-8")
+
+    result = validate_run_manifest(path)
+
+    assert result["valid"] is False
+    assert expected_error in json.dumps(result)
+    assert "privatePath" not in json.dumps(result)
+    _assert_secret_absent(result, private_value)
+    _assert_secret_absent(result, str(tmp_path))
+
+
+@pytest.mark.parametrize(
+    ("location", "field", "expected_error"),
+    (
+        ("manifest", "runId", "path-free printable identifier"),
+        ("index", "algorithm", "artifactIndex fields do not match the declared schema"),
+        ("entry", "sha256", "artifactIndex entry fields do not match the declared schema"),
+    ),
+)
+def test_validate_run_manifest_rejects_missing_required_schema_fields(
+    tmp_path,
+    location,
+    field,
+    expected_error,
+):
+    path = _write_manifest(tmp_path, with_index=True)
+    manifest = json.loads(path.read_text(encoding="utf-8"))
+    if location == "manifest":
+        manifest.pop(field)
+    elif location == "index":
+        manifest["artifactIndex"].pop(field)
+    else:
+        manifest["artifactIndex"]["artifacts"][0].pop(field)
+    path.write_text(json.dumps(manifest), encoding="utf-8")
+
+    result = validate_run_manifest(path)
+
+    assert result["valid"] is False
+    assert expected_error in json.dumps(result)
+
+
 def test_validate_run_manifest_checks_artifact_index_integrity(tmp_path):
     path = _write_manifest(tmp_path, with_index=True)
     manifest = json.loads(path.read_text(encoding="utf-8"))
@@ -718,16 +821,22 @@ def test_validate_run_manifest_rejects_incomplete_artifact_index(tmp_path):
     assert "artifactIndex entries do not match manifest artifact outputs" in result["errors"]
 
 
-def test_validate_run_manifest_rejects_malformed_artifact_index_without_paths(tmp_path):
+@pytest.mark.parametrize("invalid_index", (None, False, "private-index", 7, []))
+def test_validate_run_manifest_rejects_malformed_artifact_index_without_paths(
+    tmp_path,
+    invalid_index,
+):
     path = _write_manifest(tmp_path)
     manifest = json.loads(path.read_text(encoding="utf-8"))
-    manifest["artifactIndex"] = []
+    manifest["artifactIndex"] = invalid_index
     path.write_text(json.dumps(manifest), encoding="utf-8")
 
     result = validate_run_manifest(path)
 
     assert result["valid"] is False
     assert "artifactIndex must be an object" in result["errors"]
+    if isinstance(invalid_index, str):
+        _assert_secret_absent(result, invalid_index)
     _assert_secret_absent(result, str(tmp_path))
 
 

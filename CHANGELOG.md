@@ -5,7 +5,46 @@ verified repository changes; they do not imply a release has been published.
 
 ## [Unreleased]
 
-No unreleased changes.
+### Changed
+
+- Provenance and benchmark JSON readers now share a strict UTF-8 parser that
+  rejects duplicate object keys and the non-standard `NaN`, `Infinity`, and
+  `-Infinity` constants, as well as numeric literals that overflow to a
+  non-finite value, instead of accepting an ambiguous last value or unusable
+  number.
+- Provenance, rule, training-configuration, and benchmark writers now reject
+  non-finite values and non-string object keys before writing JSON, so current
+  readers never reject output that a current writer already serialized.
+- `wairc artifact validate-run` treats the documented `run-manifest-v1`
+  top-level fields as a closed set. An embedded artifact index must contain
+  exactly its schema fields, and each index entry must contain its required
+  fields plus only the optional `fold` and `tag` metadata.
+
+### Fixed
+
+- Run validation no longer ignores undeclared manifest, artifact-index, or
+  artifact-index-entry fields that could carry unvalidated private metadata.
+- Strict JSON and closed-field failures use path-redacted diagnostics that do
+  not repeat an untrusted duplicate key, unknown field, non-standard constant,
+  or local manifest path.
+- `wairc benchmark verify-fixture` now reports malformed fixture JSON as one
+  controlled validation failure instead of exposing a chained parser traceback.
+
+### Compatibility
+
+- The `run-manifest-v1`, `artifact-index-v1`, `artifact-index-v2`,
+  `artifact-index-v3`, benchmark, rule, and training-configuration schema names
+  are unchanged, as is serialization of valid finite payloads. Historical files
+  that contain valid, unambiguous JSON and only their documented fields remain
+  supported, including run manifests without an artifact index.
+- Benchmark manifest/report schemas, canonical signature bytes for valid finite
+  inputs, and both frozen fixture signatures are unchanged.
+- Files that relied on duplicate-key last-value behavior, non-finite JSON
+  constants, or undeclared manifest/index extension fields are now rejected.
+  This is an intentional validation and privacy hardening; it does not change
+  competition data, labels, STFT behavior, fold splitting, threshold search,
+  ensemble weighting, checkpoint consumers, inference rules, or submission
+  serialization.
 
 ## [0.20.0] - 2026-08-23
 

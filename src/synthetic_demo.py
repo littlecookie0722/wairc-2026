@@ -2,7 +2,6 @@ from __future__ import annotations
 
 import argparse
 import csv
-import json
 from dataclasses import asdict, dataclass
 from pathlib import Path
 
@@ -17,6 +16,7 @@ from wairc_rf import CompetitionDatasetAdapter, RFDatasetAdapter, RFSample, Synt
 
 from .config import NUM_CLASSES, RANDOM_SEED
 from .data import label_to_multihot
+from .json_utils import dumps_strict_json
 from .spectrogram import iq_to_spectrogram
 from .submission import write_submission
 from .validate_submission import validate_submission
@@ -352,7 +352,7 @@ def run_demo(
         model_path=str(model_path.resolve()),
         metrics_path=str(metrics_path.resolve()),
     )
-    metrics_path.write_text(json.dumps(asdict(result), indent=2) + "\n", encoding="utf-8")
+    metrics_path.write_text(dumps_strict_json(asdict(result), indent=2) + "\n", encoding="utf-8")
     return result
 
 

@@ -2,13 +2,13 @@
 
 from __future__ import annotations
 
-import json
 from pathlib import Path
 from typing import Any
 
 import numpy as np
 
 from .config import NUM_CLASSES
+from .json_utils import dumps_strict_json, load_strict_json
 
 
 RULE_SCHEMA = "rule-v1"
@@ -44,7 +44,7 @@ def load_rule_artifact(path: Path, *, num_classes: int = NUM_CLASSES) -> dict[st
     path = Path(path)
     if not path.exists():
         return default_rule(num_classes)
-    payload = json.loads(path.read_text(encoding="utf-8"))
+    payload = load_strict_json(path)
     if not isinstance(payload, dict):
         raise ValueError(f"Rule artifact {path} must contain a JSON object")
 
@@ -103,7 +103,10 @@ def write_rule_artifact(path: Path, payload: dict[str, Any]) -> None:
         if not isinstance(sanitized["source_files"], list):
             raise ValueError("Rule artifact source_files must be a list")
         sanitized["source_files"] = [Path(str(source)).name for source in sanitized["source_files"]]
-    path.write_text(json.dumps(sanitized, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
+    path.write_text(
+        dumps_strict_json(sanitized, indent=2, ensure_ascii=False) + "\n",
+        encoding="utf-8",
+    )
 
 
 def default_rule(num_classes: int) -> dict[str, Any]:

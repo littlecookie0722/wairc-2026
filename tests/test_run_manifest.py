@@ -240,3 +240,117 @@ def test_artifact_index_finalizer_requires_completed_status(tmp_path):
     saved = json.loads(path.read_text(encoding="utf-8"))
     assert saved["status"] == "running"
     assert "artifactIndex" not in saved
+
+
+def test_write_run_manifest_rejects_unknown_fields_without_leaking_values(tmp_path):
+    path = tmp_path / "run-manifest.json"
+    manifest = create_run_manifest(
+        run_id="test-run",
+        command=["python", "-m", "src.train_spectrogram"],
+        args={},
+        data={},
+        transform={},
+        model={},
+        training={},
+        device="cpu",
+    )
+    private_value = r"C:\Users\alice\private\unknown-field"
+    manifest["privatePath"] = private_value
+
+    with pytest.raises(ValueError, match="unsupported fields") as error:
+        write_run_manifest(path, manifest)
+
+    assert private_value not in str(error.value)
+    assert not path.exists()
+
+
+@pytest.mark.parametrize(
+    "value",
+    (
+        pytest.param({1: "private", "1": "public"}, id="ambiguous-keys"),
+        pytest.param(float("nan"), id="nan"),
+        pytest.param(float("inf"), id="infinity"),
+        pytest.param(float("-inf"), id="negative-infinity"),
+    ),
+)
+def test_write_run_manifest_does_not_overwrite_for_ambiguous_values(tmp_path, value):
+    path = tmp_path / "run-manifest.json"
+    path.write_text("preserve me", encoding="utf-8")
+    manifest = create_run_manifest(
+        run_id="test-run",
+        command=["python", "-m", "src.train_spectrogram"],
+        args={},
+        data={"metadata": value},
+        transform={},
+        model={},
+        training={},
+        device="cpu",
+    )
+
+    with pytest.raises(ValueError, match="valid unambiguous JSON") as error:
+        write_run_manifest(path, manifest)
+
+    assert "private" not in str(error.value)
+    assert path.read_text(encoding="utf-8") == "preserve me"
+
+
+def test_run_manifest_finalizer_rejects_duplicate_json_keys_without_rewriting(tmp_path):
+    path = tmp_path / "run-manifest.json"
+    manifest = create_run_manifest(
+        run_id="test-run",
+        command=["python", "-m", "src.train_spectrogram"],
+        args={},
+        data={},
+        transform={},
+        model={},
+        training={},
+        device="cpu",
+    )
+    write_run_manifest(path, manifest)
+    private_value = r"C:\Users\alice\private\duplicate-run"
+    text = path.read_text(encoding="utf-8")
+    needle = '"runId": "test-run"'
+    assert needle in text
+    path.write_text(
+        text.replace(needle, f'{needle}, "runId": {json.dumps(private_value)}', 1),
+        encoding="utf-8",
+    )
+    original = path.read_bytes()
+
+    with pytest.raises(ValueError, match="not valid unambiguous JSON") as error:
+        finalize_run_manifest(path, "completed", outputs={})
+
+    assert private_value not in str(error.value)
+    assert path.read_bytes() == original
+
+
+@pytest.mark.parametrize(
+    "constant",
+    (
+        pytest.param(float("nan"), id="nan"),
+        pytest.param(float("inf"), id="positive-infinity"),
+        pytest.param(float("-inf"), id="negative-infinity"),
+    ),
+)
+def test_artifact_index_finalizer_rejects_non_standard_json_constants_without_rewriting(
+    tmp_path,
+    constant,
+):
+    path = tmp_path / "run-manifest.json"
+    manifest = create_run_manifest(
+        run_id="test-run",
+        command=["python", "-m", "src.train_spectrogram"],
+        args={},
+        data={},
+        transform={},
+        model={},
+        training={"metric": constant},
+        device="cpu",
+    )
+    path.write_text(json.dumps(manifest), encoding="utf-8")
+    original = path.read_bytes()
+
+    with pytest.raises(ValueError, match="not valid unambiguous JSON"):
+        finalize_run_manifest_with_artifacts(path, "completed", outputs={})
+
+    assert path.read_bytes() == original

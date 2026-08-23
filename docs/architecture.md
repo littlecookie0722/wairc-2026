@@ -40,6 +40,7 @@ flowchart LR
 | src/train_spectrogram.py | Single-model training, validation metrics, checkpoint/rule outputs, and run manifest | CLI arguments and checkpoint fields |
 | src/train_spectrogram_kfold.py | Stratified/K-fold training, per-fold checkpoints/OOF files, and run manifest | fold indices, OOF fields, tag naming |
 | src/run_manifest.py | Sanitized `run-manifest-v1` provenance records for training runs | manifest schema and privacy boundary |
+| src/json_utils.py | Strict UTF-8 JSON parsing with duplicate-key and non-finite-constant rejection | unambiguous provenance and benchmark JSON input |
 | src/training_config_artifact.py | Path-redacted resolved training configuration records and legacy normalization | `training-config-v1` output schema; not an execution input |
 | src/artifact_index.py | Content-addressed references for manifest-declared training artifacts | `artifact-index-v1`/`artifact-index-v2`/`artifact-index-v3` schemas, output coverage, and path privacy |
 | src/checkpoint.py | Versioned model checkpoint metadata and legacy-compatible loading | `checkpoint-v1` fields and loader validation |
@@ -95,6 +96,32 @@ The validator reads the public test index and checks that the submission has
 the expected IDs, one row per sample unless partial mode is explicitly
 requested, exactly nine values per prediction, and only integer 0/1 values.
 
+### Provenance validation
+
+Run-manifest, versioned rule/training-configuration, and benchmark JSON readers
+share a strict UTF-8 boundary. Duplicate object keys are rejected rather than resolved with
+last-value-wins behavior, and the non-standard `NaN`, `Infinity`, and
+`-Infinity` constants or exponent-overflowing numeric literals are not accepted
+as numbers. This gives each parsed field one finite representation before
+schema, linkage, or digest checks run.
+
+`run-manifest-v1` validation closes the manifest's documented top-level field
+set. An embedded artifact index has exactly `schemaVersion`, `runId`,
+`algorithm`, and `artifacts`; each entry requires `role`, `fileName`,
+`artifactType`, `schemaVersion`, `sizeBytes`, and `sha256`, with only `fold` and
+`tag` permitted when applicable. The closure applies at these provenance
+envelope layers; the existing nested Git, runtime, data, transform, model,
+training, output, and metric contracts are not redefined by this hardening.
+
+Parser and closed-field diagnostics remain path-redacted and do not echo an
+untrusted duplicate key, unknown field, non-standard constant, or selected
+local manifest path. Schema identifiers and serialization of valid finite
+payloads are unchanged; JSON writers reject non-finite values and non-string
+object keys before writing.
+Historical manifests and indexes remain valid when they use unambiguous
+standard JSON and only documented fields; files that depended on ignored
+extensions or permissive JSON parsing now fail closed.
+
 ## Current engineering gaps
 
 - Dataset, model, training, and inference logic still lives in a small set of
@@ -139,9 +166,11 @@ requested, exactly nine values per prediction, and only integer 0/1 values.
   config, history, and K-fold summary files. K-fold manifests declare each
   per-fold history. The artifact CLI validates linked model-artifact metadata,
   interprets current `training-config-v1` linkage, and checks all indexed file
-  sizes and digests. V3 still indexes config, history, and summary JSON as
-  schema-free auxiliary entries. Existing v1, v2, and no-index manifests remain
-  valid.
+  sizes and digests. Manifest and index envelopes use unambiguous JSON and
+  closed field sets so undeclared metadata is not silently carried through
+  validation. V3 still indexes config, history, and summary JSON as schema-free
+  auxiliary entries. Existing v1, v2, and no-index manifests remain valid when
+  they conform to their documented fields.
 - Full-data training and public-test inference require competition data and
   are not part of CI.
 - Competition data and trained checkpoints are outside the repository's MIT

@@ -2,11 +2,11 @@
 
 from __future__ import annotations
 
-import json
 from pathlib import Path, PurePosixPath, PureWindowsPath
 from typing import Any
 
 from .run_manifest import _validate_run_id
+from .json_utils import dumps_strict_json, load_strict_json
 
 
 TRAINING_CONFIG_SCHEMA = "training-config-v1"
@@ -169,14 +169,14 @@ def write_training_config(path: Path, payload: dict[str, Any]) -> None:
     """Validate and write one v1 training configuration."""
     normalized = _normalize_v1(payload)
     Path(path).write_text(
-        json.dumps(normalized, indent=2, ensure_ascii=False) + "\n",
+        dumps_strict_json(normalized, indent=2, ensure_ascii=False) + "\n",
         encoding="utf-8",
     )
 
 
 def load_training_config(path: Path) -> dict[str, Any]:
     """Load v1 or either historical flat training configuration format."""
-    payload = json.loads(Path(path).read_text(encoding="utf-8"))
+    payload = load_strict_json(Path(path))
     if not isinstance(payload, dict):
         raise ValueError("Training config must be a JSON object")
     if "schemaVersion" not in payload:

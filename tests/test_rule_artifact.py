@@ -49,6 +49,55 @@ def test_loader_accepts_legacy_rule_shapes(tmp_path, payload, expected):
     assert load_rule_artifact(path) == expected
 
 
+@pytest.mark.parametrize("location", ("top-level", "selected"))
+def test_rule_loader_rejects_duplicate_json_keys_recursively(tmp_path, location):
+    path = tmp_path / "duplicate-rule.json"
+    text = json.dumps(make_rule_payload(per_class_rule(), num_classes=9))
+    if location == "top-level":
+        text = '{"schemaVersion":"private-rule",' + text[1:]
+    else:
+        text = text.replace('"selected": {', '"selected": {"method": "private-method",', 1)
+    path.write_text(text, encoding="utf-8")
+
+    with pytest.raises(ValueError, match="valid unambiguous JSON") as error:
+        load_rule_artifact(path)
+
+    assert "private" not in str(error.value)
+
+
+@pytest.mark.parametrize(
+    "constant",
+    (
+        pytest.param("NaN", id="nan"),
+        pytest.param("Infinity", id="infinity"),
+        pytest.param("-Infinity", id="negative-infinity"),
+        pytest.param("1e400", id="positive-overflow"),
+        pytest.param("-1e400", id="negative-overflow"),
+    ),
+)
+def test_rule_loader_rejects_non_finite_json_numbers(tmp_path, constant):
+    path = tmp_path / "nonstandard-number-rule.json"
+    text = json.dumps(make_rule_payload(per_class_rule(), num_classes=9))
+    text = text.replace("0.5", constant, 1)
+    path.write_text(text, encoding="utf-8")
+
+    with pytest.raises(ValueError, match="valid unambiguous JSON"):
+        load_rule_artifact(path)
+
+
+def test_rule_writer_does_not_overwrite_for_ambiguous_nested_keys(tmp_path):
+    path = tmp_path / "rule.json"
+    path.write_text("preserve me", encoding="utf-8")
+    payload = make_rule_payload(per_class_rule(), num_classes=9)
+    payload["metadata"] = {1: "private", "1": "public"}
+
+    with pytest.raises(ValueError, match="valid unambiguous JSON") as error:
+        write_rule_artifact(path, payload)
+
+    assert "private" not in str(error.value)
+    assert path.read_text(encoding="utf-8") == "preserve me"
+
+
 def test_missing_rule_uses_legacy_default(tmp_path):
     assert load_rule_artifact(tmp_path / "missing.json")["thresholds"] == [0.5] * 9
 
