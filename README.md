@@ -1,7 +1,7 @@
 # WAIRC-2026
 
 [![CI](https://github.com/littlecookie0722/wairc-2026/actions/workflows/ci.yml/badge.svg)](https://github.com/littlecookie0722/wairc-2026/actions/workflows/ci.yml)
-[![GitHub release](https://img.shields.io/github/v/release/littlecookie0722/wairc-2026)](https://github.com/littlecookie0722/wairc-2026/releases/tag/v0.20.0)
+[![GitHub release](https://img.shields.io/github/v/release/littlecookie0722/wairc-2026)](https://github.com/littlecookie0722/wairc-2026/releases/tag/v0.21.0)
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
 
 A public research implementation of multi-node RF drone identification from
@@ -16,7 +16,7 @@ The project is maintained as a reproducible research codebase. It does not
 claim production adoption, download volume, leaderboard results, or community
 size that are not backed by repository evidence.
 
-The latest public release is [v0.20.0](https://github.com/littlecookie0722/wairc-2026/releases/tag/v0.20.0).
+The latest public release is [v0.21.0](https://github.com/littlecookie0722/wairc-2026/releases/tag/v0.21.0).
 
 ## Pipeline
 
@@ -305,12 +305,14 @@ original terms.
 - [CPU compatibility probe](docs/reproducibility.md): data-free public-transform,
   eager CPU-model, and TorchScript CPU checks across the supported Python matrix.
 - [Reproducibility](docs/reproducibility.md): current limits and required records.
-- [Release checklist](docs/release-checklist.md): the v0.20.0 release record and
+- [Release checklist](docs/release-checklist.md): the v0.21.0 release record and
   future release gates.
+- [v0.21.0 release notes](docs/releases/v0.21.0.md).
 - [v0.20.0 release notes](docs/releases/v0.20.0.md).
 - [v0.19.0 release notes](docs/releases/v0.19.0.md).
 - [v0.18.0 release notes](docs/releases/v0.18.0.md).
 - [v0.17.0 release notes](docs/releases/v0.17.0.md).
+- [v0.16.0 release notes](docs/releases/v0.16.0.md).
 - [v0.15.0 release notes](docs/releases/v0.15.0.md).
 - [v0.14.0 release notes](docs/releases/v0.14.0.md).
 - [v0.13.0 release notes](docs/releases/v0.13.0.md).
@@ -326,7 +328,7 @@ original terms.
 - [v0.3.0 release notes](docs/releases/v0.3.0.md).
 - [v0.2.0 release notes](docs/releases/v0.2.0.md).
 - [v0.1.0 release notes](docs/releases/v0.1.0.md).
-- [Roadmap](ROADMAP.md): released foundations and planned interoperability work.
+- [Roadmap](ROADMAP.md): release-by-release record of verified public capabilities.
 - [Citation metadata](CITATION.cff).
 
 ## License

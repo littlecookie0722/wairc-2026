@@ -5,6 +5,10 @@ verified repository changes; they do not imply a release has been published.
 
 ## [Unreleased]
 
+No unreleased changes.
+
+## [0.21.0] - 2026-08-23
+
 ### Changed
 
 - Provenance and benchmark JSON readers now share a strict UTF-8 parser that
@@ -19,6 +23,10 @@ verified repository changes; they do not imply a release has been published.
   top-level fields as a closed set. An embedded artifact index must contain
   exactly its schema fields, and each index entry must contain its required
   fields plus only the optional `fold` and `tag` metadata.
+- Release packaging now includes the SigMF metadata fixture required by the
+  packaged test suite. CI compares the complete repository release-note and
+  test-fixture file sets against the source distribution and runs compileall
+  as an explicit quality gate.
 
 ### Fixed
 
