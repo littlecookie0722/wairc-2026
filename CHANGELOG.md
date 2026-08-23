@@ -5,6 +5,10 @@ verified repository changes; they do not imply a release has been published.
 
 ## [Unreleased]
 
+No unreleased changes.
+
+## [0.17.0] - 2026-08-23
+
 ### Added
 
 - `artifact-index-v3` adds content-addressed coverage for the current training

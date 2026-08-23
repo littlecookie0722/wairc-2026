@@ -212,6 +212,19 @@ was released on 2026-08-22 with the following verified capabilities:
 - `wairc artifact validate-run` accepts v1, v2, and historical no-index
   manifests while rejecting unknown index schemas.
 
+## Released: v0.17.0 auxiliary output integrity
+
+[v0.17.0](https://github.com/littlecookie0722/wairc-2026/releases/tag/v0.17.0)
+was released on 2026-08-23 with the following verified capabilities:
+
+- `artifact-index-v3` adds content-addressed coverage for the current training
+  configuration, history, and K-fold summary outputs.
+- Single-model and K-fold training write v3 indexes so `validate-run` detects
+  filename, size, or SHA-256 changes across every current file output declared
+  by those workflows.
+- Auxiliary JSON entries use the path-safe `auxiliary-file` type without an
+  asserted content schema; v1, v2, and no-index manifests remain valid.
+
 Only the released sections describe completed capability. All other items are
 intentions rather than completion claims; use GitHub issues and pull requests
 to discuss and implement individual items.
