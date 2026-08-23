@@ -3,8 +3,10 @@
 from __future__ import annotations
 
 import hashlib
-from pathlib import Path
+from pathlib import Path, PurePosixPath, PureWindowsPath
 from typing import Any
+
+from .run_manifest import _validate_run_id
 
 ARTIFACT_INDEX_V1_SCHEMA = "artifact-index-v1"
 ARTIFACT_INDEX_V2_SCHEMA = "artifact-index-v2"
@@ -23,6 +25,14 @@ _EXPECTED_ARTIFACT_TYPES = {
     "rule": "inference-rule",
     "validationProbabilities": "validation-predictions",
 }
+_WINDOWS_INVALID_FILENAME_CHARACTERS = frozenset('<>:"|?*')
+_WINDOWS_RESERVED_FILENAMES = frozenset(
+    {"CON", "PRN", "AUX", "NUL", "CONIN$", "CONOUT$"}
+    | {f"COM{number}" for number in range(1, 10)}
+    | {f"LPT{number}" for number in range(1, 10)}
+    | {f"COM{number}" for number in "\u00b9\u00b2\u00b3"}
+    | {f"LPT{number}" for number in "\u00b9\u00b2\u00b3"}
+)
 
 
 def indexed_output_roles(schema_version: str) -> frozenset[str]:
@@ -46,8 +56,10 @@ def build_artifact_index(
     """Build content-addressed references for supported manifest outputs."""
     from .artifact_inspect import inspect_artifact
 
-    if not isinstance(run_id, str) or not run_id:
-        raise ValueError("Artifact index runId must be a non-empty string")
+    try:
+        run_id = _validate_run_id(run_id)
+    except ValueError as error:
+        raise ValueError("Artifact index runId must be a path-free printable identifier") from error
     indexed_roles = indexed_output_roles(schema_version)
     output_dir = Path(output_dir).resolve()
     artifacts: list[dict[str, Any]] = []
@@ -107,11 +119,32 @@ def file_sha256(path: Path) -> str:
     return _file_digest(Path(path))
 
 
+def _is_safe_output_filename(name: str) -> bool:
+    """Return whether a manifest output is one printable cross-platform filename."""
+    if (
+        not name
+        or not name.isprintable()
+        or name in {".", ".."}
+        or name.endswith((" ", "."))
+        or any(character in _WINDOWS_INVALID_FILENAME_CHARACTERS for character in name)
+        or name.split(".", 1)[0].rstrip(" .").upper() in _WINDOWS_RESERVED_FILENAMES
+    ):
+        return False
+    windows_path = PureWindowsPath(name)
+    posix_path = PurePosixPath(name)
+    return (
+        not windows_path.drive
+        and not windows_path.root
+        and not posix_path.is_absolute()
+        and windows_path.name == name
+        and posix_path.name == name
+    )
+
+
 def _resolve_output(output_dir: Path, name: str) -> Path:
-    candidate = Path(name)
-    if not name or candidate.is_absolute() or candidate.name != name or name in {".", ".."}:
+    if not _is_safe_output_filename(name):
         raise ValueError("Artifact index output must be a filename in the run directory")
-    resolved = (output_dir / candidate).resolve()
+    resolved = (output_dir / name).resolve()
     try:
         resolved.relative_to(output_dir)
     except ValueError as error:

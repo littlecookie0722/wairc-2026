@@ -61,6 +61,8 @@ ensemble inference -> 9-value submission
   `robustness-small` checks with path-safe manifest/report files.
 - `wairc benchmark summarize` for compact Markdown review summaries from
   machine-readable benchmark reports.
+- `wairc benchmark verify-report` for offline report/manifest linkage,
+  deterministic-signature, and cross-platform relative-path validation.
 - `wairc doctor` for a lightweight Python, Torch, Torchvision, CUDA, and
   package-version environment check without accessing competition data.
 - Public `wairc_rf.set_reproducible_seed` support for shared Python, NumPy, and
@@ -124,6 +126,11 @@ fixed synthetic inputs and metrics; runtime is recorded separately. See the
 [synthetic benchmark guide](docs/benchmark.md) for the profiles, report schema,
 and synthetic-only boundary.
 
+Verify a generated report and its original sibling manifest before sharing or
+summarizing it with:
+
+    wairc benchmark verify-report outputs/benchmark/benchmark-report.json
+
 List the unified commands with:
 
     wairc --help
@@ -142,11 +149,12 @@ artifact without exposing its local path in the summary:
     wairc artifact validate outputs/rules/best_rule.json
     wairc artifact validate-run outputs/models/run-manifest.json --json
 
-The `validate-run` command checks manifest-declared relative outputs, validates
-linked checkpoint/OOF/rule artifacts and versioned training configurations,
-and compares their public run, argument, class, STFT, fold, and OOF-source
-metadata. When an artifact index is present, it also verifies schema-specific
-exact coverage, type, schema, fold/tag metadata, byte size, and SHA-256 digest.
+The `validate-run` command resolves only manifest-declared, cross-platform-safe
+filenames in the manifest directory, validates linked checkpoint/OOF/rule
+artifacts and versioned training configurations, and compares their public run,
+argument, class, STFT, fold, and OOF-source metadata. When an artifact index is
+present, it also verifies schema-specific exact coverage, type, schema,
+fold/tag metadata, byte size, and SHA-256 digest.
 V1 covers checkpoints, OOF files, and rules; v2 also covers single-model
 validation probabilities; v3 additionally covers current config, history, and
 K-fold summary files. V3 continues to index those JSON files as

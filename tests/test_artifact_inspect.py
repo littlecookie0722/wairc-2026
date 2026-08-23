@@ -25,6 +25,41 @@ from src.training_config_artifact import (
 from src.validation_artifact import write_validation_artifact
 
 
+UNSAFE_OUTPUT_FILENAMES = (
+    pytest.param(r"C:\Users\alice\secret\model.pth", id="windows-absolute"),
+    pytest.param(r"C:model.pth", id="windows-drive-relative"),
+    pytest.param(r"\private\model.pth", id="windows-root-relative"),
+    pytest.param(r"\\server\share\model.pth", id="windows-unc"),
+    pytest.param("/home/alice/private/model.pth", id="posix-absolute"),
+    pytest.param("../model.pth", id="posix-parent-traversal"),
+    pytest.param(r"..\model.pth", id="windows-parent-traversal"),
+    pytest.param("nested/model.pth", id="posix-subpath"),
+    pytest.param(r"nested\model.pth", id="windows-subpath"),
+    pytest.param("model.pth\nprivate", id="control-character"),
+    pytest.param("model.pth:secret", id="windows-alternate-data-stream"),
+    pytest.param("CON", id="windows-reserved-device"),
+    pytest.param("nul.pth", id="windows-reserved-device-with-extension"),
+    pytest.param("COM\u00b9.log", id="windows-reserved-superscript-device"),
+    pytest.param("LPT\u00b2", id="windows-reserved-superscript-device-without-extension"),
+    pytest.param("CON .txt", id="windows-reserved-device-with-space"),
+    pytest.param("model?.pth", id="windows-invalid-character"),
+    pytest.param("model.pth.", id="windows-trailing-dot"),
+    pytest.param("model.pth ", id="windows-trailing-space"),
+)
+
+
+def _assert_secret_absent(value, secret):
+    if isinstance(value, dict):
+        for key, item in value.items():
+            _assert_secret_absent(key, secret)
+            _assert_secret_absent(item, secret)
+    elif isinstance(value, (list, tuple)):
+        for item in value:
+            _assert_secret_absent(item, secret)
+    elif isinstance(value, str):
+        assert secret not in value
+
+
 def _checkpoint_payload():
     return make_checkpoint_payload(
         model_state_dict={"weight": torch.ones(1)},
@@ -215,7 +250,7 @@ def test_inspect_artifact_summarizes_versioned_artifacts_without_absolute_paths(
 
     assert result["valid"] is True
     assert result["fileName"] == path.name
-    assert str(path) not in json.dumps(result)
+    _assert_secret_absent(result, str(path))
     assert result["schemaVersion"] in {
         "checkpoint-v1",
         "oof-v1",
@@ -254,7 +289,7 @@ def test_inspect_training_config_routes_metadata_and_redacts_arguments(tmp_path)
         "trainRows": 4,
         "folds": [0],
     }
-    assert str(tmp_path) not in json.dumps(result)
+    _assert_secret_absent(result, str(tmp_path))
 
 
 def test_inspect_training_config_routes_historical_filename_without_paths(tmp_path):
@@ -272,7 +307,30 @@ def test_inspect_training_config_routes_historical_filename_without_paths(tmp_pa
     assert result["valid"] is True
     assert result["artifactType"] == TRAINING_CONFIG_ARTIFACT_TYPE
     assert result["schemaVersion"] == "legacy-unversioned"
-    assert str(tmp_path) not in json.dumps(result)
+    _assert_secret_absent(result, str(tmp_path))
+
+
+def test_inspect_training_config_rejects_path_like_run_id_without_echoing_it(tmp_path):
+    path = tmp_path / "config.json"
+    payload = make_training_config_payload(
+        run_id="demo-run",
+        workflow="single-model",
+        arguments=_single_model_arguments(),
+        device="cpu",
+        amp=False,
+        train_rows=3,
+        validation_rows=1,
+    )
+    payload["runId"] = "private/alice/run"
+    payload["arguments"]["run_id"] = "private/alice/run"
+    path.write_text(json.dumps(payload), encoding="utf-8")
+
+    result = inspect_artifact(path)
+
+    assert result["valid"] is False
+    assert "path-free printable identifier" in result["error"]
+    assert "alice" not in result["error"]
+    assert "private" not in result["error"]
 
 
 def test_inspect_rule_named_config_is_not_misclassified(tmp_path):
@@ -358,7 +416,7 @@ def test_validate_run_manifest_checks_linked_artifacts_without_paths(tmp_path):
     assert result["details"]["indexedArtifactCount"] == 0
     assert result["details"]["validatedArtifactCount"] == 4
     assert result["details"]["auxiliaryOutputs"]["config"] == ["config.json"]
-    assert str(tmp_path) not in json.dumps(result)
+    _assert_secret_absent(result, str(tmp_path))
 
 
 def test_validate_run_manifest_checks_training_config_linkage(tmp_path):
@@ -379,7 +437,7 @@ def test_validate_run_manifest_checks_training_config_linkage(tmp_path):
     assert "config arguments do not match manifest" in result["errors"]
     assert "config resolved device does not match manifest" in result["errors"]
     assert "config resolved folds do not match manifest" in result["errors"]
-    assert str(tmp_path) not in json.dumps(result)
+    _assert_secret_absent(result, str(tmp_path))
 
 
 def test_validate_run_manifest_checks_training_config_workflow(tmp_path):
@@ -411,7 +469,7 @@ def test_validate_run_manifest_rejects_auxiliary_output_directory(tmp_path):
 
     assert result["valid"] is False
     assert "history output is not a file: history.json" in result["errors"]
-    assert str(tmp_path) not in json.dumps(result)
+    _assert_secret_absent(result, str(tmp_path))
 
 
 def test_validate_run_manifest_rejects_empty_output_without_directory_name(tmp_path):
@@ -424,7 +482,7 @@ def test_validate_run_manifest_rejects_empty_output_without_directory_name(tmp_p
 
     assert result["valid"] is False
     assert "history references an unsafe path" in result["errors"]
-    assert tmp_path.name not in json.dumps(result)
+    _assert_secret_absent(result, tmp_path.name)
 
 
 def test_validate_run_manifest_accepts_kfold_fold_metadata(tmp_path):
@@ -472,6 +530,79 @@ def test_validate_run_manifest_rejects_unsafe_output_reference(tmp_path):
 
     assert result["valid"] is False
     assert "checkpoint references an unsafe path" in result["errors"]
+
+
+@pytest.mark.parametrize("unsafe_name", UNSAFE_OUTPUT_FILENAMES)
+def test_validate_run_manifest_rejects_cross_platform_unsafe_output_without_leaking_value(
+    tmp_path,
+    unsafe_name,
+):
+    path = _write_manifest(tmp_path)
+    manifest = json.loads(path.read_text(encoding="utf-8"))
+    manifest["outputs"]["checkpoint"] = unsafe_name
+    path.write_text(json.dumps(manifest), encoding="utf-8")
+
+    result = validate_run_manifest(path)
+
+    assert result["valid"] is False
+    assert result["errors"] == ["checkpoint references an unsafe path"]
+    _assert_secret_absent(result, unsafe_name)
+
+
+@pytest.mark.parametrize(
+    "unsafe_role",
+    (
+        pytest.param(r"C:\Users\alice\private", id="windows-path"),
+        pytest.param("/home/alice/private", id="posix-path"),
+        pytest.param("\x1b[31mprivate", id="terminal-control"),
+    ),
+)
+def test_artifact_cli_rejects_unsafe_output_role_without_echoing_value(
+    tmp_path,
+    capsys,
+    unsafe_role,
+):
+    path = _write_manifest(tmp_path)
+    manifest = json.loads(path.read_text(encoding="utf-8"))
+    manifest["outputs"] = {unsafe_role: 7}
+    path.write_text(json.dumps(manifest), encoding="utf-8")
+
+    with pytest.raises(SystemExit) as error:
+        artifact_main(["validate-run", str(path)])
+
+    assert error.value.code == 1
+    output = capsys.readouterr().out
+    assert "Run manifest contains an unsafe output role" in output
+    assert unsafe_role not in output
+
+
+@pytest.mark.parametrize(
+    ("field", "unsafe_value", "message"),
+    (
+        pytest.param("runId", r"C:\Users\alice\private", "path-free printable", id="run-id-path"),
+        pytest.param("runId", "private\x1b[31m", "path-free printable", id="run-id-control"),
+        pytest.param("status", "/home/alice/private", "unsupported status", id="status-path"),
+    ),
+)
+def test_artifact_cli_rejects_unsafe_manifest_summary_fields_without_echoing_value(
+    tmp_path,
+    capsys,
+    field,
+    unsafe_value,
+    message,
+):
+    path = _write_manifest(tmp_path)
+    manifest = json.loads(path.read_text(encoding="utf-8"))
+    manifest[field] = unsafe_value
+    path.write_text(json.dumps(manifest), encoding="utf-8")
+
+    with pytest.raises(SystemExit) as error:
+        artifact_main(["validate-run", str(path)])
+
+    assert error.value.code == 1
+    output = capsys.readouterr().out
+    assert message in output
+    assert unsafe_value not in output
 
 
 def test_validate_run_manifest_checks_artifact_index_integrity(tmp_path):
@@ -597,7 +728,7 @@ def test_validate_run_manifest_rejects_malformed_artifact_index_without_paths(tm
 
     assert result["valid"] is False
     assert "artifactIndex must be an object" in result["errors"]
-    assert str(tmp_path) not in json.dumps(result)
+    _assert_secret_absent(result, str(tmp_path))
 
 
 def test_validate_run_manifest_rejects_unsafe_artifact_index_filename_without_paths(tmp_path):
@@ -610,7 +741,7 @@ def test_validate_run_manifest_rejects_unsafe_artifact_index_filename_without_pa
 
     assert result["valid"] is False
     assert "artifactIndex entry has an unsafe filename" in result["errors"]
-    assert str(tmp_path) not in json.dumps(result)
+    _assert_secret_absent(result, str(tmp_path))
 
 
 def test_validate_run_manifest_strictly_checks_indexed_fold_and_tag(tmp_path):
@@ -648,11 +779,27 @@ def test_build_artifact_index_rejects_unsafe_output_without_leaking_path(tmp_pat
         )
 
 
+@pytest.mark.parametrize("unsafe_name", UNSAFE_OUTPUT_FILENAMES)
+def test_build_artifact_index_rejects_cross_platform_unsafe_output_without_leaking_value(
+    tmp_path,
+    unsafe_name,
+):
+    with pytest.raises(ValueError, match="filename in the run directory") as error:
+        build_artifact_index("demo-run", tmp_path, {"checkpoint": unsafe_name})
+
+    assert unsafe_name not in str(error.value)
+
+
 def test_build_artifact_index_rejects_artifact_role_mismatch(tmp_path):
     rule_path = _write_versioned_artifacts(tmp_path)["rule"]
 
     with pytest.raises(ValueError, match="checkpoint has an unexpected artifact type"):
         build_artifact_index("demo-run", tmp_path, {"checkpoint": rule_path.name})
+
+
+def test_build_artifact_index_rejects_unsafe_run_id(tmp_path):
+    with pytest.raises(ValueError, match="path-free printable identifier"):
+        build_artifact_index(r"C:\Users\alice\private", tmp_path, {})
 
 
 def test_artifact_cli_json_reports_invalid_artifact_and_returns_nonzero(tmp_path, capsys):
@@ -666,7 +813,40 @@ def test_artifact_cli_json_reports_invalid_artifact_and_returns_nonzero(tmp_path
     output = json.loads(capsys.readouterr().out)
     assert output["valid"] is False
     assert output["fileName"] == path.name
-    assert str(path) not in json.dumps(output)
+    _assert_secret_absent(output, str(path))
+
+
+def test_artifact_cli_redacts_terminal_controls_from_loader_errors(tmp_path, capsys):
+    path = tmp_path / "invalid-rule.json"
+    path.write_text(json.dumps({"method": "private\x1b[31m"}), encoding="utf-8")
+
+    with pytest.raises(SystemExit) as error:
+        artifact_main(["validate", str(path)])
+
+    assert error.value.code == 1
+    output = capsys.readouterr().out
+    assert "artifact failed validation" in output
+    assert "\x1b" not in output
+    assert "private" not in output
+
+
+@pytest.mark.parametrize("validator", (inspect_artifact, validate_run_manifest))
+def test_artifact_entrypoints_redact_windows_parent_paths_cross_platform(validator):
+    private_path = r"C:\Users\alice\private\definitely-missing-artifact.pth"
+
+    result = validator(private_path)
+
+    assert result["fileName"] == "definitely-missing-artifact.pth"
+    assert "alice" not in json.dumps(result)
+    assert "private" not in json.dumps(result)
+
+
+@pytest.mark.parametrize("validator", (inspect_artifact, validate_run_manifest))
+def test_artifact_entrypoints_redact_control_characters_in_file_name(validator):
+    result = validator("private\nmissing-artifact.pth")
+
+    assert result["fileName"] == "<redacted>"
+    assert "private" not in json.dumps(result)
 
 
 def test_artifact_cli_inspect_json_reports_valid_artifact(tmp_path, capsys):

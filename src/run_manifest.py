@@ -17,6 +17,19 @@ from typing import Any
 RUN_MANIFEST_SCHEMA = "run-manifest-v1"
 
 
+def _validate_run_id(value: object) -> str:
+    if (
+        not isinstance(value, str)
+        or not value
+        or not value.isprintable()
+        or "/" in value
+        or "\\" in value
+        or re.match(r"(?i)^[a-z]:", value)
+    ):
+        raise ValueError("Run ID must be a path-free printable identifier")
+    return value
+
+
 def _utc_now() -> str:
     return datetime.now(timezone.utc).isoformat()
 
@@ -79,7 +92,7 @@ def _runtime_provenance(device: str) -> dict[str, str]:
 
 def make_run_id(prefix: str, seed: int) -> str:
     timestamp = datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%SZ")
-    return f"{prefix}-{timestamp}-{seed}-{uuid.uuid4().hex[:8]}"
+    return _validate_run_id(f"{prefix}-{timestamp}-{seed}-{uuid.uuid4().hex[:8]}")
 
 
 def create_run_manifest(
@@ -94,6 +107,7 @@ def create_run_manifest(
     device: str,
 ) -> dict[str, Any]:
     """Create a serializable manifest without exposing local absolute paths."""
+    run_id = _validate_run_id(run_id)
     return {
         "schemaVersion": RUN_MANIFEST_SCHEMA,
         "runId": run_id,
@@ -146,6 +160,8 @@ def _public_arguments(args: dict[str, Any]) -> dict[str, Any]:
 
 
 def write_run_manifest(path: Path, manifest: dict[str, Any]) -> None:
+    if manifest.get("schemaVersion") == RUN_MANIFEST_SCHEMA:
+        _validate_run_id(manifest.get("runId"))
     path.write_text(json.dumps(manifest, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
 
 
@@ -156,6 +172,7 @@ def finalize_run_manifest(path: Path, status: str, **updates: Any) -> None:
     manifest["status"] = status
     manifest["finishedAt"] = _utc_now()
     manifest.update(updates)
+    _validate_run_id(manifest.get("runId"))
     write_run_manifest(path, manifest)
 
 

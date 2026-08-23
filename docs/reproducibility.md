@@ -66,6 +66,10 @@ parameters, the sanitized command arguments, and output filenames. It is
 finalized as `completed` or `failed` so an interrupted run is distinguishable
 from a finished run.
 
+Generated and user-supplied run IDs must be printable identifiers without
+drive prefixes or path separators. This keeps the identifier safe to repeat in
+linked configuration, artifact-index, and validation summaries.
+
 On successful completion, current training entry points also add an optional
 artifact index. `artifact-index-v1` covers only manifest-declared checkpoints,
 OOF files, and inference rules. `artifact-index-v2` adds declared validation
@@ -204,9 +208,12 @@ covers checkpoints, OOF files, and rules; v2 also covers validation
 probabilities; v3 additionally covers config, history, and K-fold summary
 files. V3 entries continue to represent config, history, and summary files as
 `auxiliary-file` with no asserted schema; `training-config-v1` linkage is
-validated separately before the index's byte-integrity checks. Absolute paths,
-parent-directory traversal, and directories in file roles are rejected, and
-the JSON summary contains filenames only.
+validated separately before the index's byte-integrity checks. Output
+references must be single cross-platform-safe filenames in the manifest
+directory. Absolute paths, either directory separator, parent traversal,
+control characters, Windows device names and alternate data streams, and
+directories in file roles are rejected without echoing the unsafe value. The
+JSON summary contains filenames only.
 
 The `checkpoint-v1` envelope requires the model state dictionary, architecture,
 class count, positive STFT dimensions, and `stftProfile: "stft-v1"`. Prediction
@@ -270,7 +277,18 @@ does not depend on local absolute paths.
 For a human-readable review artifact, render the report without copying local
 paths into the document:
 
+    wairc benchmark verify-report outputs/benchmark/benchmark-report.json
     wairc benchmark summarize outputs/benchmark/benchmark-report.json
+
+Both commands validate the report's relative manifest/artifact references,
+the report-to-manifest profile and seed linkage, and the deterministic SHA-256
+over the manifest and metrics. Summary rendering stops before writing output
+when validation fails. This detects inconsistent local records but is not a
+publisher-authentication mechanism.
+
+Keep `benchmark-report.json` together with its original
+`benchmark-manifest.json`. Report/manifest pairs from earlier releases remain
+supported; a report without its manifest cannot be verified or summarized.
 
 Data-backed checks:
 

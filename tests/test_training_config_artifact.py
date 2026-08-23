@@ -297,8 +297,26 @@ def test_v1_loader_rejects_path_keys_and_absolute_identifier_values(tmp_path):
     absolute_run_id["arguments"]["run_id"] = "C:/private/run"
     run_id_file = tmp_path / "absolute-run-id.json"
     run_id_file.write_text(json.dumps(absolute_run_id), encoding="utf-8")
-    with pytest.raises(ValueError, match="runId must not contain an absolute path"):
+    with pytest.raises(ValueError, match="runId must be a path-free printable identifier"):
         load_training_config(run_id_file)
+
+
+@pytest.mark.parametrize("run_id", ("private/alice/run", r"private\alice\run", "private\x1b[31m"))
+def test_training_config_rejects_path_like_or_control_run_ids(run_id):
+    payload = make_single_payload()
+    payload["runId"] = run_id
+    payload["arguments"]["run_id"] = run_id
+
+    with pytest.raises(ValueError, match="path-free printable identifier"):
+        make_training_config_payload(
+            run_id=run_id,
+            workflow="single-model",
+            arguments=payload["arguments"],
+            device="cpu",
+            amp=False,
+            train_rows=80,
+            validation_rows=20,
+        )
 
 
 def test_current_training_parsers_match_v1_argument_contract(monkeypatch):

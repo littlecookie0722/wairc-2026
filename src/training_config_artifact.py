@@ -6,6 +6,8 @@ import json
 from pathlib import Path, PurePosixPath, PureWindowsPath
 from typing import Any
 
+from .run_manifest import _validate_run_id
+
 
 TRAINING_CONFIG_SCHEMA = "training-config-v1"
 LEGACY_TRAINING_CONFIG_SCHEMA = "legacy-unversioned"
@@ -201,10 +203,10 @@ def _normalize_v1(payload: dict[str, Any]) -> dict[str, Any]:
     if payload["artifactType"] != TRAINING_CONFIG_ARTIFACT_TYPE:
         raise ValueError("Training config has an invalid artifactType")
 
-    run_id = payload["runId"]
-    if not isinstance(run_id, str) or not run_id:
-        raise ValueError("Training config runId must be a non-empty string")
-    _reject_absolute_path(run_id, "runId")
+    try:
+        run_id = _validate_run_id(payload["runId"])
+    except ValueError as error:
+        raise ValueError("Training config runId must be a path-free printable identifier") from error
 
     workflow = _validate_workflow(payload["workflow"])
     arguments = _normalize_arguments(payload["arguments"], workflow, allow_path_arguments=False)
@@ -315,6 +317,13 @@ def _normalize_arguments(
     for name in names:
         value = arguments[name]
         _validate_argument_value(name, value)
+        if name == "run_id" and value not in {None, ""}:
+            try:
+                value = _validate_run_id(value)
+            except ValueError as error:
+                raise ValueError(
+                    "Training config arguments.run_id must be a path-free printable identifier"
+                ) from error
         if isinstance(value, str):
             _reject_absolute_path(value, f"arguments.{name}")
         normalized[name] = value
