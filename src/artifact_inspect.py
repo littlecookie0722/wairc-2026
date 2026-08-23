@@ -379,7 +379,9 @@ def _validate_artifact_index(
         ARTIFACT_INDEX_ALGORITHM,
         ARTIFACT_INDEX_V1_SCHEMA,
         ARTIFACT_INDEX_V2_SCHEMA,
-        INDEXED_OUTPUT_ROLES_V2,
+        ARTIFACT_INDEX_V3_SCHEMA,
+        AUXILIARY_ARTIFACT_TYPE,
+        INDEXED_OUTPUT_ROLES_V3,
         file_sha256,
         indexed_output_roles,
     )
@@ -395,9 +397,11 @@ def _validate_artifact_index(
         indexed_roles = indexed_output_roles(schema_version)
     except ValueError:
         errors.append(
-            f"artifactIndex must use {ARTIFACT_INDEX_V1_SCHEMA} or {ARTIFACT_INDEX_V2_SCHEMA} metadata"
+            "artifactIndex must use "
+            f"{ARTIFACT_INDEX_V1_SCHEMA}, {ARTIFACT_INDEX_V2_SCHEMA}, or "
+            f"{ARTIFACT_INDEX_V3_SCHEMA} metadata"
         )
-        indexed_roles = INDEXED_OUTPUT_ROLES_V2
+        indexed_roles = INDEXED_OUTPUT_ROLES_V3
     if index.get("runId") != payload.get("runId"):
         errors.append("artifactIndex runId does not match manifest")
     if index.get("algorithm") != ARTIFACT_INDEX_ALGORITHM:
@@ -437,6 +441,17 @@ def _validate_artifact_index(
             continue
         seen.add(key)
         loaded_entry = loaded_by_key.get(key)
+        if loaded_entry is None and role not in LINKED_OUTPUT_ROLES:
+            auxiliary_path = _resolve_manifest_output(manifest_path, file_name)
+            if auxiliary_path is not None and auxiliary_path.is_file():
+                loaded_entry = (
+                    auxiliary_path,
+                    {
+                        "artifactType": AUXILIARY_ARTIFACT_TYPE,
+                        "schemaVersion": None,
+                        "details": {},
+                    },
+                )
         if loaded_entry is None:
             continue
         path, summary = loaded_entry

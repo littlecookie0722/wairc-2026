@@ -13,6 +13,7 @@ import torch
 from sklearn.model_selection import KFold, StratifiedKFold
 from torch.amp import GradScaler
 
+from .artifact_index import ARTIFACT_INDEX_V3_SCHEMA
 from .config import CACHE_DIR, NUM_CLASSES, OUTPUT_DIR, RANDOM_SEED, TRAIN_ROOT
 from .checkpoint import make_checkpoint_payload
 from .dataset_fingerprint import fingerprint_dataset
@@ -269,6 +270,7 @@ def main() -> None:
                 "checkpoints": [Path(str(result["model_path"])).name for result in results],
                 "oof": [Path(str(result["oof_path"])).name for result in results],
             },
+            artifact_index_schema=ARTIFACT_INDEX_V3_SCHEMA,
             metrics={
                 "folds": [
                     {

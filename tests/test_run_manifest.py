@@ -3,7 +3,7 @@ import json
 import pytest
 import torch
 
-from src.artifact_index import ARTIFACT_INDEX_V2_SCHEMA
+from src.artifact_index import ARTIFACT_INDEX_V2_SCHEMA, ARTIFACT_INDEX_V3_SCHEMA
 from src.checkpoint import make_checkpoint_payload
 from src.run_manifest import (
     RUN_MANIFEST_SCHEMA,
@@ -139,6 +139,43 @@ def test_run_manifest_can_explicitly_write_v2_artifact_index(tmp_path):
     saved = json.loads(path.read_text(encoding="utf-8"))
     assert saved["artifactIndex"]["schemaVersion"] == ARTIFACT_INDEX_V2_SCHEMA
     assert saved["artifactIndex"]["artifacts"] == []
+
+
+def test_run_manifest_can_index_v3_auxiliary_files(tmp_path):
+    path = tmp_path / "run-manifest.json"
+    config = tmp_path / "config.json"
+    config.write_text("{}", encoding="utf-8")
+    manifest = create_run_manifest(
+        run_id="test-run",
+        command=["python", "-m", "src.train_spectrogram"],
+        args={},
+        data={},
+        transform={},
+        model={},
+        training={},
+        device="cpu",
+    )
+    write_run_manifest(path, manifest)
+
+    finalize_run_manifest_with_artifacts(
+        path,
+        "completed",
+        outputs={"config": config.name},
+        artifact_index_schema=ARTIFACT_INDEX_V3_SCHEMA,
+    )
+
+    saved = json.loads(path.read_text(encoding="utf-8"))
+    assert saved["artifactIndex"]["schemaVersion"] == ARTIFACT_INDEX_V3_SCHEMA
+    assert saved["artifactIndex"]["artifacts"] == [
+        {
+            "role": "config",
+            "fileName": "config.json",
+            "artifactType": "auxiliary-file",
+            "schemaVersion": None,
+            "sizeBytes": 2,
+            "sha256": "44136fa355b3678a1146ad16f7e8649e94fb4fc21fe77e8310c060f61caaff8a",
+        }
+    ]
 
 
 def test_run_manifest_rejects_explicit_unknown_artifact_index_schema(tmp_path):

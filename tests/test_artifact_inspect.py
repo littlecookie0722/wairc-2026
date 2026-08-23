@@ -5,7 +5,11 @@ import pytest
 import torch
 
 from src.artifact_cli import main as artifact_main
-from src.artifact_index import ARTIFACT_INDEX_V2_SCHEMA, build_artifact_index
+from src.artifact_index import (
+    ARTIFACT_INDEX_V2_SCHEMA,
+    ARTIFACT_INDEX_V3_SCHEMA,
+    build_artifact_index,
+)
 from src.artifact_inspect import inspect_artifact, validate_run_manifest
 from src.cache_artifact import write_cache_artifact
 from src.checkpoint import make_checkpoint_payload
@@ -325,17 +329,43 @@ def test_validate_run_manifest_checks_v2_validation_probability_integrity(tmp_pa
     assert "artifactIndex digest mismatch for best_val_probs.npz" in changed["errors"]
 
 
+def test_validate_run_manifest_checks_v3_auxiliary_output_integrity(tmp_path):
+    path = _write_manifest(tmp_path, with_index=True, index_schema=ARTIFACT_INDEX_V3_SCHEMA)
+    manifest = json.loads(path.read_text(encoding="utf-8"))
+
+    result = validate_run_manifest(path)
+
+    assert result["valid"] is True
+    assert result["details"]["indexedArtifactCount"] == 6
+    auxiliary_entries = {
+        entry["role"]: entry
+        for entry in manifest["artifactIndex"]["artifacts"]
+        if entry["role"] in {"config", "history"}
+    }
+    assert set(auxiliary_entries) == {"config", "history"}
+    assert all(entry["artifactType"] == "auxiliary-file" for entry in auxiliary_entries.values())
+    assert all(entry["schemaVersion"] is None for entry in auxiliary_entries.values())
+
+    config_path = tmp_path / "config.json"
+    config_path.write_text('{"changed": true}', encoding="utf-8")
+
+    changed = validate_run_manifest(path)
+    assert changed["valid"] is False
+    assert "artifactIndex size mismatch for config.json" in changed["errors"]
+    assert "artifactIndex digest mismatch for config.json" in changed["errors"]
+
+
 def test_validate_run_manifest_rejects_unknown_artifact_index_schema(tmp_path):
     path = _write_manifest(tmp_path, with_index=True)
     manifest = json.loads(path.read_text(encoding="utf-8"))
-    manifest["artifactIndex"]["schemaVersion"] = "artifact-index-v3"
+    manifest["artifactIndex"]["schemaVersion"] = "artifact-index-v4"
     path.write_text(json.dumps(manifest), encoding="utf-8")
 
     result = validate_run_manifest(path)
 
     assert result["valid"] is False
     assert (
-        "artifactIndex must use artifact-index-v1 or artifact-index-v2 metadata"
+        "artifactIndex must use artifact-index-v1, artifact-index-v2, or artifact-index-v3 metadata"
         in result["errors"]
     )
 

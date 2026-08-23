@@ -5,7 +5,22 @@ verified repository changes; they do not imply a release has been published.
 
 ## [Unreleased]
 
-No unreleased changes.
+### Added
+
+- `artifact-index-v3` adds content-addressed coverage for the current training
+  configuration, history, and K-fold summary outputs.
+- Single-model and K-fold training now write v3 indexes so `validate-run`
+  detects byte-level changes to every current file output declared by those
+  workflows.
+
+### Compatibility
+
+- `artifact-index-v1` and `artifact-index-v2` retain their exact historical
+  coverage, and manifests with either schema or no artifact index remain
+  valid. Auxiliary JSON files are checked for filename, size, and SHA-256 only;
+  their training semantics are not reinterpreted. Competition data, labels,
+  STFT, splitting, training, threshold search, ensemble inference, checkpoint
+  consumers, and submission behavior are unchanged.
 
 ## [0.16.0] - 2026-08-22
 

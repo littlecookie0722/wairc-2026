@@ -8,10 +8,14 @@ from typing import Any
 
 ARTIFACT_INDEX_V1_SCHEMA = "artifact-index-v1"
 ARTIFACT_INDEX_V2_SCHEMA = "artifact-index-v2"
+ARTIFACT_INDEX_V3_SCHEMA = "artifact-index-v3"
 ARTIFACT_INDEX_SCHEMA = ARTIFACT_INDEX_V1_SCHEMA
 ARTIFACT_INDEX_ALGORITHM = "sha256"
 INDEXED_OUTPUT_ROLES = frozenset({"checkpoint", "checkpoints", "oof", "rule"})
 INDEXED_OUTPUT_ROLES_V2 = INDEXED_OUTPUT_ROLES | {"validationProbabilities"}
+INDEXED_OUTPUT_ROLES_V3 = INDEXED_OUTPUT_ROLES_V2 | {"config", "history", "summary"}
+AUXILIARY_OUTPUT_ROLES = frozenset({"config", "history", "summary"})
+AUXILIARY_ARTIFACT_TYPE = "auxiliary-file"
 _EXPECTED_ARTIFACT_TYPES = {
     "checkpoint": "model-checkpoint",
     "checkpoints": "model-checkpoint",
@@ -27,6 +31,8 @@ def indexed_output_roles(schema_version: str) -> frozenset[str]:
         return INDEXED_OUTPUT_ROLES
     if schema_version == ARTIFACT_INDEX_V2_SCHEMA:
         return INDEXED_OUTPUT_ROLES_V2
+    if schema_version == ARTIFACT_INDEX_V3_SCHEMA:
+        return INDEXED_OUTPUT_ROLES_V3
     raise ValueError(f"Unsupported artifact index schema {schema_version!r}")
 
 
@@ -56,11 +62,18 @@ def build_artifact_index(
             path = _resolve_output(output_dir, name)
             if not path.is_file():
                 raise FileNotFoundError(f"Artifact index output is missing: {path.name}")
-            summary = inspect_artifact(path)
-            if not summary["valid"]:
-                raise ValueError(f"Artifact index output is invalid: {path.name}")
-            if summary["artifactType"] != _EXPECTED_ARTIFACT_TYPES[role]:
-                raise ValueError(f"Artifact index output {role} has an unexpected artifact type")
+            if role in AUXILIARY_OUTPUT_ROLES:
+                summary = {
+                    "artifactType": AUXILIARY_ARTIFACT_TYPE,
+                    "schemaVersion": None,
+                    "details": {},
+                }
+            else:
+                summary = inspect_artifact(path)
+                if not summary["valid"]:
+                    raise ValueError(f"Artifact index output is invalid: {path.name}")
+                if summary["artifactType"] != _EXPECTED_ARTIFACT_TYPES[role]:
+                    raise ValueError(f"Artifact index output {role} has an unexpected artifact type")
             entry: dict[str, Any] = {
                 "role": role,
                 "fileName": path.name,
