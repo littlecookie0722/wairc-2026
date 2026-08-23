@@ -286,6 +286,21 @@ over the manifest and metrics. Summary rendering stops before writing output
 when validation fails. This detects inconsistent local records but is not a
 publisher-authentication mechanism.
 
+To check the generated result files as well as the report/manifest pair, run:
+
+    wairc benchmark verify-run outputs/benchmark
+
+Add `--json` for machine-readable output. This command checks every metrics
+and submission artifact declared by the report, then recomputes exact-match
+accuracy, macro F1, and per-class recall from each submission against the fixed
+synthetic truth after enforcing the synthetic one- or two-label prediction
+rule. The recorded threshold is compared between the metrics file and report
+only; it is not independently recomputed. Verification does not
+need competition data, generated IQ, private labels, or model contents, and it
+does not load `model.joblib` or establish origin or authenticity. The existing
+`benchmark-manifest-v1` and `benchmark-report-v1` schemas, deterministic
+signature, and `verify-report` behavior remain compatible.
+
 Keep `benchmark-report.json` together with its original
 `benchmark-manifest.json`. Report/manifest pairs from earlier releases remain
 supported; a report without its manifest cannot be verified or summarized.

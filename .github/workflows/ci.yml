@@ -81,6 +81,11 @@ jobs:
           --profile robustness-small
           --output-dir "${{ runner.temp }}/wairc-robustness"
 
+      - name: Verify synthetic benchmark runs
+        run: |
+          wairc benchmark verify-run "${{ runner.temp }}/wairc-benchmark" --json
+          wairc benchmark verify-run "${{ runner.temp }}/wairc-robustness" --json
+
       - name: Verify redistributable benchmark fixtures
         if: matrix.run_quality
         run: |
@@ -149,3 +154,5 @@ jobs:
           "$VENV_DIR/bin/python" -c "from wairc_rf import STFTConfig, set_reproducible_seed; set_reproducible_seed(2026); assert STFTConfig().profile == 'stft-v1'"
           "$VENV_DIR/bin/wairc" --version
           "$VENV_DIR/bin/wairc" demo --output-dir "$RUN_DIR/demo" --train-samples-per-class 2
+          "$VENV_DIR/bin/wairc" benchmark run --profile cpu-smoke --output-dir "$RUN_DIR/benchmark"
+          "$VENV_DIR/bin/wairc" benchmark verify-run "$RUN_DIR/benchmark" --json

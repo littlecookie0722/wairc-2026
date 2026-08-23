@@ -5,7 +5,23 @@ verified repository changes; they do not imply a release has been published.
 
 ## [Unreleased]
 
-No unreleased changes.
+### Added
+
+- `wairc benchmark verify-run RUN_DIR [--json]` checks every metrics and
+  submission artifact declared by a verified benchmark report and recomputes
+  exact-match accuracy, macro F1, and per-class recall from the submission
+  against the fixed public synthetic truth.
+
+### Compatibility
+
+- Run verification does not require competition data, generated IQ, private
+  labels, or model contents and never loads `model.joblib`. The threshold is
+  compared between the report and metrics artifact rather than independently
+  recomputed. Existing `benchmark-manifest-v1` and `benchmark-report-v1`
+  schemas, the deterministic-signature formula, and `verify-report` behavior
+  remain compatible. The existing submission serialization and
+  `validate_submission()` rules are unchanged. These checks establish internal
+  consistency, not artifact origin or authenticity.
 
 ## [0.19.0] - 2026-08-23
 

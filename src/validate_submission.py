@@ -14,14 +14,18 @@ def parse_args() -> argparse.Namespace:
     return parser.parse_args()
 
 
-def validate_submission(path: Path, test_root: Path, allow_partial: bool = False) -> list[str]:
-    rows = load_index(test_root, has_labels=False)
-    expected_ids = {int(row["sample_id"]) for row in rows}
+def validate_submission_predictions(
+    path: Path,
+    expected_ids: set[int],
+    allow_partial: bool = False,
+) -> tuple[dict[int, list[int]], list[str]]:
+    """Validate submission text and return parsed predictions for valid rows."""
     expected_count = len(expected_ids)
     errors: list[str] = []
+    predictions: dict[int, list[int]] = {}
 
     if not path.exists():
-        return [f"Submission file does not exist: {path}"]
+        return predictions, [f"Submission file does not exist: {path}"]
 
     seen_ids: set[int] = set()
     lines = path.read_text(encoding="utf-8").splitlines()
@@ -56,16 +60,27 @@ def validate_submission(path: Path, test_root: Path, allow_partial: bool = False
             continue
         if len(values) != NUM_CLASSES:
             errors.append(f"Line {line_no}: expected {NUM_CLASSES} values, got {len(values)}")
+        valid_values = len(values) == NUM_CLASSES
         for value in values:
             if isinstance(value, bool) or not isinstance(value, int) or value not in (0, 1):
                 errors.append(f"Line {line_no}: prediction values must be integer 0 or 1")
+                valid_values = False
                 break
+        if valid_values and sample_id in expected_ids and sample_id not in predictions:
+            predictions[sample_id] = values
 
     if not allow_partial:
         missing_ids = expected_ids - seen_ids
         if missing_ids:
             preview = sorted(missing_ids)[:10]
             errors.append(f"Missing {len(missing_ids)} sample IDs, first few: {preview}")
+    return predictions, errors
+
+
+def validate_submission(path: Path, test_root: Path, allow_partial: bool = False) -> list[str]:
+    rows = load_index(test_root, has_labels=False)
+    expected_ids = {int(row["sample_id"]) for row in rows}
+    _, errors = validate_submission_predictions(path, expected_ids, allow_partial=allow_partial)
     return errors
 
 
