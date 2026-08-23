@@ -1,5 +1,5 @@
 from src.submission import signature_predictions_to_multihot, write_submission
-from src.validate_submission import validate_submission
+from src.validate_submission import validate_submission, validate_submission_predictions
 
 
 def write_public_index(root, sample_ids):
@@ -47,3 +47,22 @@ def test_submission_validator_accepts_valid_file_and_rejects_boolean(tmp_path):
     assert validate_submission(valid_path, test_root) == []
     errors = validate_submission(invalid_path, test_root)
     assert any("integer 0 or 1" in error for error in errors)
+
+
+def test_submission_prediction_parser_preserves_validator_results(tmp_path):
+    test_root = tmp_path / "test"
+    write_public_index(test_root, [1, 2])
+    submission_path = tmp_path / "submission.txt"
+    submission_path.write_text(
+        "1: [1, 0, 0, 0, 0, 0, 0, 0, 0]\n"
+        "2: [0, 1, 0, 0, 0, 0, 0, 0, 0]\n",
+        encoding="utf-8",
+    )
+
+    predictions, errors = validate_submission_predictions(submission_path, {1, 2})
+
+    assert errors == validate_submission(submission_path, test_root) == []
+    assert predictions == {
+        1: [1, 0, 0, 0, 0, 0, 0, 0, 0],
+        2: [0, 1, 0, 0, 0, 0, 0, 0, 0],
+    }

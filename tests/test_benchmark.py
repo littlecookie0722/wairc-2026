@@ -1,6 +1,7 @@
 import csv
 import hashlib
 import json
+import shutil
 from pathlib import Path
 
 import pytest
@@ -10,6 +11,7 @@ from src.benchmark import (
     run_benchmark,
     verify_benchmark_fixture,
     verify_benchmark_report,
+    verify_benchmark_run,
     write_benchmark_summary,
 )
 
@@ -38,6 +40,17 @@ def _resign_report(report, manifest):
         separators=(",", ":"),
     ).encode("utf-8")
     report["deterministic_signature"] = hashlib.sha256(payload).hexdigest()
+
+
+@pytest.fixture(scope="module")
+def cpu_benchmark_run_template(tmp_path_factory):
+    output = tmp_path_factory.mktemp("verified-benchmark-run") / "cpu-smoke"
+    run_benchmark(output, profile="cpu-smoke", seed=2026)
+    return output
+
+
+def _copy_benchmark_run(source, destination):
+    return Path(shutil.copytree(source, destination))
 
 
 def test_synthetic_benchmark_writes_path_free_deterministic_report(tmp_path):
@@ -227,6 +240,9 @@ def test_robustness_small_reports_each_controlled_condition(tmp_path):
     )
     _assert_secret_absent(manifest, str(tmp_path))
     _assert_secret_absent(report, str(tmp_path))
+    verification = verify_benchmark_run(tmp_path / "robustness")
+    assert verification["valid"] is True
+    assert verification["details"]["conditionCount"] == len(expected_names)
 
 
 def test_benchmark_summary_renders_cpu_and_robustness_reports(tmp_path):
@@ -756,3 +772,234 @@ def test_render_benchmark_summary_rejects_unverified_status_and_signature():
 
     with pytest.raises(ValueError, match="SHA-256 hex digest"):
         render_benchmark_summary(report)
+
+
+def test_verify_benchmark_run_accepts_complete_cpu_run(cpu_benchmark_run_template):
+    result = verify_benchmark_run(cpu_benchmark_run_template)
+
+    assert result["valid"] is True
+    assert result["artifactType"] == "benchmark-run"
+    assert result["schemaVersion"] == "benchmark-report-v1"
+    assert result["details"]["profile"] == "cpu-smoke"
+    assert result["details"]["artifactCount"] == 2
+    assert result["details"]["conditionCount"] == 1
+    _assert_secret_absent(result, str(cpu_benchmark_run_template.parent))
+
+
+def test_verify_benchmark_run_accepts_relocated_run_with_stale_absolute_metadata(
+    tmp_path, cpu_benchmark_run_template
+):
+    original = _copy_benchmark_run(cpu_benchmark_run_template, tmp_path / "before-move")
+    metrics_path = original / "demo" / "metrics.json"
+    metrics = json.loads(metrics_path.read_text(encoding="utf-8"))
+    old_demo_dir = (original / "demo").resolve()
+    metrics.update(
+        {
+            "output_dir": str(old_demo_dir),
+            "submission_path": str(old_demo_dir / "submission.txt"),
+            "model_path": str(old_demo_dir / "model.joblib"),
+            "metrics_path": str(old_demo_dir / "metrics.json"),
+        }
+    )
+    metrics_path.write_text(json.dumps(metrics), encoding="utf-8")
+    relocated = original.rename(tmp_path / "after-move")
+
+    assert not old_demo_dir.exists()
+    result = verify_benchmark_run(relocated)
+
+    assert result["valid"] is True
+    assert result["details"]["profile"] == "cpu-smoke"
+
+
+def test_verify_benchmark_run_does_not_require_model_or_generated_data(
+    tmp_path, cpu_benchmark_run_template
+):
+    run_dir = _copy_benchmark_run(cpu_benchmark_run_template, tmp_path / "without-optional-artifacts")
+    (run_dir / "demo" / "model.joblib").unlink()
+    shutil.rmtree(run_dir / "demo" / "data")
+
+    result = verify_benchmark_run(run_dir)
+
+    assert result["valid"] is True
+
+
+def test_verify_benchmark_run_rejects_tampered_metrics_artifact(
+    tmp_path, cpu_benchmark_run_template
+):
+    run_dir = _copy_benchmark_run(cpu_benchmark_run_template, tmp_path / "tampered-metrics")
+    metrics_path = run_dir / "demo" / "metrics.json"
+    metrics = json.loads(metrics_path.read_text(encoding="utf-8"))
+    metrics["macro_f1"] = 0.0 if metrics["macro_f1"] != 0.0 else 1.0
+    metrics_path.write_text(json.dumps(metrics), encoding="utf-8")
+
+    result = verify_benchmark_run(run_dir)
+
+    assert result["valid"] is False
+    assert result["error"] == "Benchmark metrics artifact does not match the report"
+
+
+def test_verify_benchmark_run_recomputes_submission_metrics_after_resigning_report(
+    tmp_path, cpu_benchmark_run_template
+):
+    run_dir = _copy_benchmark_run(cpu_benchmark_run_template, tmp_path / "resigned-metrics")
+    report_path = run_dir / "benchmark-report.json"
+    manifest_path = run_dir / "benchmark-manifest.json"
+    metrics_path = run_dir / "demo" / "metrics.json"
+    report = json.loads(report_path.read_text(encoding="utf-8"))
+    manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
+    metrics = json.loads(metrics_path.read_text(encoding="utf-8"))
+    changed_accuracy = 0.0 if report["metrics"]["exact_match_accuracy"] != 0.0 else 1.0
+    report["metrics"]["exact_match_accuracy"] = changed_accuracy
+    metrics["exact_match_accuracy"] = changed_accuracy
+    _resign_report(report, manifest)
+    report_path.write_text(json.dumps(report), encoding="utf-8")
+    metrics_path.write_text(json.dumps(metrics), encoding="utf-8")
+
+    result = verify_benchmark_run(run_dir)
+
+    assert result["valid"] is False
+    assert result["error"] == "Benchmark submission artifact metrics do not match the report"
+
+
+@pytest.mark.parametrize(
+    ("replacement", "expected_error"),
+    [
+        ("not-a-submission-row", "Benchmark submission artifact is invalid"),
+        (
+            "0: [0, 0, 0, 0, 0, 0, 0, 0, 0]",
+            "Benchmark submission artifact violates the synthetic label-count rule",
+        ),
+        (
+            "0: [1, 1, 1, 0, 0, 0, 0, 0, 0]",
+            "Benchmark submission artifact violates the synthetic label-count rule",
+        ),
+    ],
+    ids=("format", "no-active-label", "three-active-labels"),
+)
+def test_verify_benchmark_run_rejects_invalid_submission_rows(
+    tmp_path, cpu_benchmark_run_template, replacement, expected_error
+):
+    run_dir = _copy_benchmark_run(cpu_benchmark_run_template, tmp_path / "invalid-submission")
+    submission_path = run_dir / "demo" / "submission.txt"
+    lines = submission_path.read_text(encoding="utf-8").splitlines()
+    lines[0] = replacement
+    submission_path.write_text("\n".join(lines) + "\n", encoding="utf-8")
+
+    result = verify_benchmark_run(run_dir)
+
+    assert result["valid"] is False
+    assert result["error"] == expected_error
+
+
+@pytest.mark.parametrize(
+    ("case", "expected_error"),
+    [
+        ("missing", "Referenced benchmark metrics artifact was not found"),
+        ("directory", "Referenced benchmark metrics artifact must be a regular file"),
+        ("duplicate-json", "Referenced benchmark metrics artifact is not valid JSON"),
+    ],
+)
+def test_verify_benchmark_run_rejects_unusable_metrics_files(
+    tmp_path, cpu_benchmark_run_template, case, expected_error
+):
+    run_dir = _copy_benchmark_run(cpu_benchmark_run_template, tmp_path / f"metrics-{case}")
+    metrics_path = run_dir / "demo" / "metrics.json"
+    if case == "missing":
+        metrics_path.unlink()
+    elif case == "directory":
+        metrics_path.unlink()
+        metrics_path.mkdir()
+    else:
+        text = metrics_path.read_text(encoding="utf-8")
+        metrics_path.write_text('{"train_samples": 0,' + text.lstrip()[1:], encoding="utf-8")
+
+    result = verify_benchmark_run(run_dir)
+
+    assert result["valid"] is False
+    assert result["error"] == expected_error
+
+
+@pytest.mark.parametrize(
+    ("case", "expected_error"),
+    [
+        ("missing", "Benchmark submission artifact was not found"),
+        ("directory", "Benchmark submission artifact must be a regular file"),
+    ],
+)
+def test_verify_benchmark_run_rejects_unusable_submission_files(
+    tmp_path, cpu_benchmark_run_template, case, expected_error
+):
+    run_dir = _copy_benchmark_run(cpu_benchmark_run_template, tmp_path / f"submission-{case}")
+    submission_path = run_dir / "demo" / "submission.txt"
+    submission_path.unlink()
+    if case == "directory":
+        submission_path.mkdir()
+
+    result = verify_benchmark_run(run_dir)
+
+    assert result["valid"] is False
+    assert result["error"] == expected_error
+
+
+def test_verify_benchmark_run_rejects_artifact_symlink_outside_run(
+    tmp_path, cpu_benchmark_run_template
+):
+    run_dir = _copy_benchmark_run(cpu_benchmark_run_template, tmp_path / "symlink-run")
+    metrics_path = run_dir / "demo" / "metrics.json"
+    outside_path = tmp_path / "outside-metrics.json"
+    metrics_path.replace(outside_path)
+    try:
+        metrics_path.symlink_to(outside_path.resolve())
+    except OSError as error:
+        pytest.skip(f"File symlinks are not available: {error}")
+
+    result = verify_benchmark_run(run_dir)
+
+    assert result["valid"] is False
+    assert result["error"] == "Benchmark metrics artifact must stay inside the run directory"
+
+
+def test_verify_benchmark_run_redacts_run_directory_resolution_errors(monkeypatch):
+    def raise_private_error(_path):
+        raise OSError(r"C:\Users\alice\private-run")
+
+    monkeypatch.setattr(Path, "resolve", raise_private_error)
+
+    result = verify_benchmark_run(Path("private-run"))
+
+    assert result["valid"] is False
+    assert result["error"] == "Benchmark run directory could not be resolved"
+    assert "alice" not in json.dumps(result)
+
+
+def test_verify_run_cli_emits_json_and_redacts_failed_paths(
+    tmp_path, capsys, cpu_benchmark_run_template
+):
+    from src.cli import main as cli_main
+
+    cli_main(["benchmark", "verify-run", str(cpu_benchmark_run_template), "--json"])
+    valid_result = json.loads(capsys.readouterr().out)
+    assert valid_result["valid"] is True
+    assert valid_result["details"]["profile"] == "cpu-smoke"
+    _assert_secret_absent(valid_result, str(cpu_benchmark_run_template.parent))
+
+    invalid_dir = _copy_benchmark_run(
+        cpu_benchmark_run_template,
+        tmp_path / "private-customer-run",
+    )
+    report_path = invalid_dir / "benchmark-report.json"
+    report = json.loads(report_path.read_text(encoding="utf-8"))
+    report["manifest"] = "/home/alice/private/benchmark-manifest.json"
+    report_path.write_text(json.dumps(report), encoding="utf-8")
+
+    with pytest.raises(SystemExit) as error:
+        cli_main(["benchmark", "verify-run", str(invalid_dir), "--json"])
+
+    assert error.value.code == 1
+    invalid_output = capsys.readouterr().out
+    invalid_result = json.loads(invalid_output)
+    assert invalid_result["valid"] is False
+    assert "relative path" in invalid_result["error"]
+    assert "alice" not in invalid_output
+    assert "private-customer-run" not in invalid_output
+    assert tmp_path.name not in invalid_output

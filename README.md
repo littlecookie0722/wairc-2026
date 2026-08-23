@@ -63,6 +63,8 @@ ensemble inference -> 9-value submission
   machine-readable benchmark reports.
 - `wairc benchmark verify-report` for offline report/manifest linkage,
   deterministic-signature, and cross-platform relative-path validation.
+- `wairc benchmark verify-run RUN_DIR [--json]` for checking a generated run's
+  declared metrics and submission artifacts against its verified report.
 - `wairc doctor` for a lightweight Python, Torch, Torchvision, CUDA, and
   package-version environment check without accessing competition data.
 - Public `wairc_rf.set_reproducible_seed` support for shared Python, NumPy, and
@@ -130,6 +132,18 @@ Verify a generated report and its original sibling manifest before sharing or
 summarizing it with:
 
     wairc benchmark verify-report outputs/benchmark/benchmark-report.json
+
+Verify the report plus every declared metrics and submission artifact in the
+run directory with:
+
+    wairc benchmark verify-run outputs/benchmark
+
+This data-free check recomputes exact-match accuracy, macro F1, and per-class
+recall from the submission and the fixed public synthetic truth. It compares
+the recorded threshold between the report and metrics file only; it does not
+load `model.joblib`, generated IQ, competition data, or private labels, and it
+does not establish artifact origin or authenticity. Add `--json` for a
+machine-readable result.
 
 List the unified commands with:
 

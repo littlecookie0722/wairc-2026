@@ -90,6 +90,34 @@ This detects inconsistent or accidentally modified report/manifest pairs. The
 digest is not keyed or signed and therefore does not establish publisher
 identity, origin, or authenticity.
 
+## Verify a generated run
+
+Validate the report plus its declared metrics and submission artifacts in one
+generated run directory with:
+
+    wairc benchmark verify-run outputs/benchmark
+
+Add `--json` for a path-redacted machine-readable result. The command first
+applies the same `benchmark-report-v1` and `benchmark-manifest-v1` schema,
+linkage, path-safety, status, and deterministic-signature checks as
+`verify-report`. It then requires every metrics and submission artifact named
+by the report, including every `robustness-small` condition, to be a regular
+file inside the run directory.
+
+For each declared pair, the verifier checks that the metrics JSON agrees with
+the report and validates the submission's IDs, nine binary values, and one- or
+two-label prediction rule. It recomputes exact-match accuracy, macro F1, and
+per-class recall from that submission against the fixed public synthetic truth
+in sample-ID order. The threshold is only compared between the report and
+metrics artifact; it is not independently derived or validated by retraining.
+
+Verification needs no competition data, generated IQ, private labels, or model
+contents, and it never loads `model.joblib`. It therefore checks consistency of
+the declared synthetic results, not model behavior, publisher identity,
+provenance, origin, or authenticity. The command is additive: the existing v1
+manifest/report schemas, deterministic-signature formula, and `verify-report`
+behavior remain compatible.
+
 ## Render a Markdown summary
 
 Turn a machine-readable report into a compact review document with:

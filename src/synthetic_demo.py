@@ -233,6 +233,13 @@ def _normalize_test_condition(
     return normalized_noise, normalized_pattern, normalized_frequency, normalized_timing, normalized_gain
 
 
+def synthetic_test_label_sets() -> list[tuple[int, ...]]:
+    """Return the fixed synthetic evaluation labels in sample-ID order."""
+    labels = [(label,) for label in range(NUM_CLASSES)]
+    labels.extend((label, (label + 1) % NUM_CLASSES) for label in range(0, NUM_CLASSES, 2))
+    return labels
+
+
 def run_demo(
     output_dir: Path,
     seed: int = RANDOM_SEED,
@@ -268,8 +275,7 @@ def run_demo(
         for label in range(NUM_CLASSES)
     ]
     train_labels.extend((label, (label + 1) % NUM_CLASSES) for label in range(NUM_CLASSES))
-    test_labels = [(label,) for label in range(NUM_CLASSES)]
-    test_labels.extend((label, (label + 1) % NUM_CLASSES) for label in range(0, NUM_CLASSES, 2))
+    test_labels = synthetic_test_label_sets()
 
     _write_dataset(
         train_root,

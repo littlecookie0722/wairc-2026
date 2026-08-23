@@ -59,7 +59,7 @@ flowchart LR
 | src/doctor.py | Report Python, Torch, Torchvision, CUDA availability, and package version without data or training side effects | `doctor-v1` JSON/human output and exit status |
 | src/synthetic_demo.py | Generate public synthetic IQ and exercise a lightweight CPU workflow | demonstration only; no competition-performance claim |
 | src/cpu_compatibility.py | Data-free public-transform, eager CPU-model, and TorchScript CPU compatibility probe | supported Python/CPU execution boundary |
-| src/benchmark.py | Run named synthetic profiles, verify redistributable fixtures and generated reports, write path-safe manifest/report records, and render verified Markdown summaries | `benchmark-manifest-v1`, `benchmark-report-v1`, `benchmark-fixture-v1`, synthetic-only metrics |
+| src/benchmark.py | Run named synthetic profiles, verify redistributable fixtures, reports, and declared run artifacts, write path-safe manifest/report records, and render verified Markdown summaries | `benchmark-manifest-v1`, `benchmark-report-v1`, `benchmark-fixture-v1`, synthetic-only metrics |
 | archived_baselines/ | Historical nearest-centroid and raw-IQ CNN implementations | retained for historical comparison |
 | wairc_rf/_stft.py | Shared numerical `stft-v1` kernel independent of datasets and models | `stft-v1` values and legacy fallback boundary |
 | wairc_rf/ | Stable public transform, label, RF sample, and synthetic/competition dataset-adapter imports plus an experimental SigMF metadata/recording adapter | `stft-v1` behavior, label helpers, dataset sample contracts, and explicit SigMF subset |
@@ -117,7 +117,15 @@ requested, exactly nine values per prediction, and only integer 0/1 values.
   and do not represent real-data or competition accuracy. Generated reports
   can also be checked offline against their safely referenced manifest and
   deterministic metrics before summary rendering; this consistency digest is
-  not an identity or authenticity signature.
+  not an identity or authenticity signature. `wairc benchmark verify-run`
+  additionally checks the report-declared metrics and submission files and
+  recomputes exact-match accuracy, macro F1, and per-class recall from the
+  submissions against fixed synthetic truth. It only compares the threshold
+  recorded in the report and metrics file. The verifier needs no competition
+  data, generated IQ, or model contents, never loads `model.joblib`, and does
+  not establish origin or authenticity. This additive check leaves the v1
+  manifest/report schemas, deterministic signature, and `verify-report`
+  behavior compatible.
 - Training outputs now include a sanitized `run-manifest-v1` record with
   selected environment and Git provenance, a `dataset-fingerprint-v1` summary,
   model checkpoints carrying the `checkpoint-v1` metadata envelope, and

@@ -9,6 +9,9 @@ import time
 from dataclasses import dataclass
 from pathlib import Path, PurePosixPath, PureWindowsPath
 
+import numpy as np
+from sklearn.metrics import f1_score, recall_score
+
 from .config import NUM_CLASSES, RANDOM_SEED
 from .synthetic_demo import (
     CLASS_FREQUENCIES,
@@ -24,7 +27,9 @@ from .synthetic_demo import (
     SYNTHETIC_TARGET_FREQ,
     SYNTHETIC_TARGET_TIME,
     run_demo,
+    synthetic_test_label_sets,
 )
+from .validate_submission import validate_submission_predictions
 
 
 BENCHMARK_MANIFEST_SCHEMA = "benchmark-manifest-v1"
@@ -56,6 +61,10 @@ _METRIC_FIELDS = frozenset(
         "test_samples",
     }
 )
+_DEMO_RESULT_PATH_FIELDS = frozenset(
+    {"output_dir", "submission_path", "model_path", "metrics_path"}
+)
+_DEMO_RESULT_FIELDS = _METRIC_FIELDS | _DEMO_RESULT_PATH_FIELDS
 _CONDITION_REPORT_FIELDS = frozenset({"name", "metrics", "artifacts"})
 
 _EXPECTED_FIXTURE_REDISTRIBUTION = {
@@ -636,6 +645,183 @@ def verify_benchmark_report(report_path: Path) -> dict[str, object]:
     return result
 
 
+def _resolve_run_path(run_root: Path, relative_name: str, kind: str) -> Path:
+    try:
+        path = (run_root / relative_name).resolve()
+    except (OSError, RuntimeError) as error:
+        raise ValueError(f"Benchmark {kind} path could not be resolved") from error
+    try:
+        path.relative_to(run_root)
+    except ValueError as error:
+        raise ValueError(f"Benchmark {kind} must stay inside the run directory") from error
+    return path
+
+
+def _require_regular_run_file(path: Path, kind: str) -> None:
+    try:
+        path_status = path.stat()
+    except FileNotFoundError:
+        raise ValueError(f"Benchmark {kind} was not found") from None
+    except OSError:
+        raise ValueError(f"Benchmark {kind} could not be read") from None
+    if not stat.S_ISREG(path_status.st_mode):
+        raise ValueError(f"Benchmark {kind} must be a regular file")
+
+
+def _run_condition_records(
+    report: dict[str, object],
+) -> list[tuple[dict[str, object], str, str]]:
+    metrics = report["metrics"]
+    if isinstance(metrics, dict) and "conditions" in metrics:
+        conditions = metrics["conditions"]
+        assert isinstance(conditions, list)
+        return [
+            (
+                condition["metrics"],
+                condition["artifacts"][0],
+                condition["artifacts"][1],
+            )
+            for condition in conditions
+        ]
+    assert isinstance(metrics, dict)
+    artifacts = report["artifacts"]
+    assert isinstance(artifacts, list)
+    return [(metrics, artifacts[0], artifacts[1])]
+
+
+def _validate_metrics_artifact(path: Path, expected_metrics: dict[str, object]) -> None:
+    payload = _load_json_object(path, "metrics artifact")
+    if set(payload) != _DEMO_RESULT_FIELDS or any(
+        not isinstance(payload[field], str) or not payload[field] or not payload[field].isprintable()
+        for field in _DEMO_RESULT_PATH_FIELDS
+    ):
+        raise ValueError("Benchmark metrics artifact does not match the supported schema")
+    metrics = {field: payload[field] for field in _METRIC_FIELDS}
+    try:
+        _metric_summary(metrics)
+    except ValueError:
+        raise ValueError("Benchmark metrics artifact does not match the supported schema") from None
+    if _canonical_json(metrics) != _canonical_json(expected_metrics):
+        raise ValueError("Benchmark metrics artifact does not match the report")
+
+
+def _validate_recomputed_metrics(
+    predictions: dict[int, list[int]],
+    expected_metrics: dict[str, object],
+    profile: str,
+) -> None:
+    label_sets = synthetic_test_label_sets()
+    expected_ids = set(range(len(label_sets)))
+    if set(predictions) != expected_ids:
+        raise ValueError("Benchmark submission artifact does not match the synthetic sample IDs")
+
+    expected_train_samples = (
+        BENCHMARK_PROFILES[profile].train_samples_per_class * NUM_CLASSES + NUM_CLASSES
+    )
+    if (
+        expected_metrics["train_samples"] != expected_train_samples
+        or expected_metrics["test_samples"] != len(label_sets)
+    ):
+        raise ValueError("Benchmark metrics do not match the synthetic sample counts")
+
+    truth = np.zeros((len(label_sets), NUM_CLASSES), dtype=np.int64)
+    for sample_id, labels in enumerate(label_sets):
+        truth[sample_id, list(labels)] = 1
+    predicted = np.asarray([predictions[sample_id] for sample_id in range(len(label_sets))])
+    exact_match = float(np.mean(np.all(predicted == truth, axis=1)))
+    macro_f1 = float(f1_score(truth, predicted, average="macro", zero_division=0))
+    per_class_recall = [
+        float(value) for value in recall_score(truth, predicted, average=None, zero_division=0)
+    ]
+
+    expected_recall = expected_metrics["per_class_recall"]
+    assert isinstance(expected_recall, list)
+    if (
+        not math.isclose(
+            exact_match,
+            float(expected_metrics["exact_match_accuracy"]),
+            rel_tol=0.0,
+            abs_tol=1e-12,
+        )
+        or not math.isclose(
+            macro_f1,
+            float(expected_metrics["macro_f1"]),
+            rel_tol=0.0,
+            abs_tol=1e-12,
+        )
+        or any(
+            not math.isclose(actual, float(expected), rel_tol=0.0, abs_tol=1e-12)
+            for actual, expected in zip(per_class_recall, expected_recall, strict=True)
+        )
+    ):
+        raise ValueError("Benchmark submission artifact metrics do not match the report")
+
+
+def _validate_submission_artifact(
+    path: Path,
+    expected_metrics: dict[str, object],
+    profile: str,
+) -> None:
+    _require_regular_run_file(path, "submission artifact")
+    label_sets = synthetic_test_label_sets()
+    try:
+        predictions, errors = validate_submission_predictions(path, set(range(len(label_sets))))
+    except (OSError, UnicodeError, ValueError):
+        raise ValueError("Benchmark submission artifact could not be validated") from None
+    if errors:
+        raise ValueError("Benchmark submission artifact is invalid")
+    if any(sum(values) not in {1, 2} for values in predictions.values()):
+        raise ValueError("Benchmark submission artifact violates the synthetic label-count rule")
+    _validate_recomputed_metrics(predictions, expected_metrics, profile)
+
+
+def verify_benchmark_run(run_dir: Path) -> dict[str, object]:
+    """Validate one complete benchmark directory without loading model files."""
+    result: dict[str, object] = {
+        "valid": False,
+        "artifactType": "benchmark-run",
+        "schemaVersion": None,
+        "fileName": "benchmark-report.json",
+    }
+    try:
+        try:
+            run_root = Path(run_dir).resolve()
+        except (OSError, RuntimeError) as error:
+            raise ValueError("Benchmark run directory could not be resolved") from error
+        report_path = _resolve_run_path(
+            run_root,
+            "benchmark-report.json",
+            "report",
+        )
+        report, fields = _load_verified_benchmark_report(report_path)
+        records = _run_condition_records(report)
+        profile = str(fields["profile"])
+        for expected_metrics, metrics_name, submission_name in records:
+            metrics_path = _resolve_run_path(run_root, metrics_name, "metrics artifact")
+            submission_path = _resolve_run_path(run_root, submission_name, "submission artifact")
+            _validate_metrics_artifact(metrics_path, expected_metrics)
+            _validate_submission_artifact(submission_path, expected_metrics, profile)
+    except (OSError, RuntimeError, ValueError) as error:
+        result["error"] = str(error)
+        return result
+    result.update(
+        {
+            "valid": True,
+            "schemaVersion": BENCHMARK_REPORT_SCHEMA,
+            "details": {
+                "profile": fields["profile"],
+                "seed": fields["seed"],
+                "status": fields["status"],
+                "deterministicSignature": fields["signature"],
+                "manifestFileName": fields["manifestName"],
+                "artifactCount": len(fields["artifactNames"]),
+                "conditionCount": fields["conditionCount"],
+            },
+        }
+    )
+    return result
+
+
 def render_benchmark_summary(report: object) -> str:
     fields = _validate_report_fields(report)
     assert isinstance(report, dict)
@@ -861,6 +1047,12 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     )
     verify_report_parser.add_argument("report_path", type=Path)
     verify_report_parser.add_argument("--json", action="store_true", help="Print a machine-readable result")
+    verify_run_parser = subparsers.add_parser(
+        "verify-run",
+        help="Validate a benchmark run directory and its declared metrics/submission artifacts",
+    )
+    verify_run_parser.add_argument("run_dir", type=Path)
+    verify_run_parser.add_argument("--json", action="store_true", help="Print a machine-readable result")
     verify_parser = subparsers.add_parser(
         "verify-fixture", help="Replay and verify a redistributable benchmark fixture"
     )
@@ -871,8 +1063,12 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
 
 def main(argv: list[str] | None = None) -> None:
     args = parse_args(argv)
-    if args.action == "verify-report":
-        result = verify_benchmark_report(args.report_path)
+    if args.action in {"verify-report", "verify-run"}:
+        result = (
+            verify_benchmark_report(args.report_path)
+            if args.action == "verify-report"
+            else verify_benchmark_run(args.run_dir)
+        )
         if args.json:
             print(json.dumps(result, ensure_ascii=True, sort_keys=True))
         else:
