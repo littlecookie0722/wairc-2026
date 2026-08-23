@@ -16,6 +16,12 @@ from src.checkpoint import make_checkpoint_payload
 from src.oof_artifact import write_oof_artifact
 from src.oof_aggregate_artifact import write_oof_aggregate_artifact
 from src.rule_artifact import make_rule_payload, write_rule_artifact
+from src.training_config_artifact import (
+    TRAINING_CONFIG_ARTIFACT_TYPE,
+    TRAINING_CONFIG_SCHEMA,
+    make_training_config_payload,
+    write_training_config,
+)
 from src.validation_artifact import write_validation_artifact
 
 
@@ -45,6 +51,49 @@ def _oof_values():
         "indices": np.asarray([4], dtype=np.int32),
         "sample_ids": np.asarray([104], dtype=np.int64),
     }
+
+
+def _kfold_arguments():
+    return {
+        "fold": None,
+        "n_splits": 5,
+        "tag": "demo",
+        "arch": "resnet18",
+        "no_pretrained": True,
+        "epochs": 2,
+        "batch_size": 2,
+        "num_workers": 0,
+        "lr": 0.001,
+        "weight_decay": 0.0001,
+        "warmup_epochs": 1,
+        "patience": 2,
+        "min_delta": 0.0001,
+        "seed": 2026,
+        "loss": "bce_pos",
+        "pos_weight_max": 8.0,
+        "dropout": 0.3,
+        "n_fft": 8,
+        "hop": 2,
+        "target_time": 4,
+        "cache_time": 7,
+        "time_mask": 1,
+        "freq_mask": 1,
+        "specaug_p": 0.5,
+        "max_samples": None,
+        "device": "cpu",
+        "no_amp": True,
+        "grad_clip": 5.0,
+        "select_metric": "strict",
+        "run_id": None,
+    }
+
+
+def _single_model_arguments():
+    arguments = _kfold_arguments()
+    for name in ("fold", "n_splits", "tag"):
+        arguments.pop(name)
+    arguments["val_ratio"] = 0.2
+    return arguments
 
 
 def _write_versioned_artifacts(tmp_path):
@@ -97,7 +146,14 @@ def _write_versioned_artifacts(tmp_path):
     }
 
 
-def _write_manifest(tmp_path, *, mismatch=False, with_index=False, index_schema="artifact-index-v1"):
+def _write_manifest(
+    tmp_path,
+    *,
+    mismatch=False,
+    with_index=False,
+    index_schema="artifact-index-v1",
+    versioned_config=False,
+):
     paths = _write_versioned_artifacts(tmp_path)
     checkpoint_payload = torch.load(paths["checkpoint"], map_location="cpu")
     checkpoint_payload["fold"] = 0
@@ -106,6 +162,9 @@ def _write_manifest(tmp_path, *, mismatch=False, with_index=False, index_schema=
         "schemaVersion": "run-manifest-v1",
         "runId": "demo-run",
         "status": "completed",
+        "runtime": {"device": "cpu"},
+        "data": {"split": "k-fold"},
+        "arguments": _kfold_arguments(),
         "model": {"numClasses": 9},
         "transform": {"version": "stft-v1", "nFft": 8, "hop": 2, "targetFreq": 5, "targetTime": 4, "cacheTime": 7},
         "training": {"folds": [0]},
@@ -121,7 +180,20 @@ def _write_manifest(tmp_path, *, mismatch=False, with_index=False, index_schema=
     rule_payload = json.loads(paths["rule"].read_text(encoding="utf-8"))
     rule_payload["source_files"] = ["missing.npz" if mismatch else "oof.npz"]
     paths["rule"].write_text(json.dumps(rule_payload), encoding="utf-8")
-    (tmp_path / "config.json").write_text("{}", encoding="utf-8")
+    config_path = tmp_path / "config.json"
+    if versioned_config:
+        config = make_training_config_payload(
+            run_id=manifest["runId"],
+            workflow="k-fold",
+            arguments=manifest["arguments"],
+            device="cpu",
+            amp=False,
+            train_rows=4,
+            folds=[0],
+        )
+        write_training_config(config_path, config)
+    else:
+        config_path.write_text("{}", encoding="utf-8")
     (tmp_path / "history.json").write_text("[]", encoding="utf-8")
     manifest_path = tmp_path / "run-manifest.json"
     if with_index:
@@ -152,6 +224,66 @@ def test_inspect_artifact_summarizes_versioned_artifacts_without_absolute_paths(
         "oof-aggregate-v1",
         "validation-predictions-v1",
     }
+
+
+def test_inspect_training_config_routes_metadata_and_redacts_arguments(tmp_path):
+    path = tmp_path / "renamed.json"
+    arguments = {**_kfold_arguments(), "save_dir": tmp_path}
+    payload = make_training_config_payload(
+        run_id="demo-run",
+        workflow="k-fold",
+        arguments=arguments,
+        device="cpu",
+        amp=False,
+        train_rows=4,
+        folds=[0],
+    )
+    write_training_config(path, payload)
+
+    result = inspect_artifact(path)
+
+    assert result["valid"] is True
+    assert result["artifactType"] == TRAINING_CONFIG_ARTIFACT_TYPE
+    assert result["schemaVersion"] == TRAINING_CONFIG_SCHEMA
+    assert result["details"] == {
+        "runId": "demo-run",
+        "workflow": "k-fold",
+        "argumentCount": len(_kfold_arguments()),
+        "device": "cpu",
+        "amp": False,
+        "trainRows": 4,
+        "folds": [0],
+    }
+    assert str(tmp_path) not in json.dumps(result)
+
+
+def test_inspect_training_config_routes_historical_filename_without_paths(tmp_path):
+    path = tmp_path / "config_demo.json"
+    legacy = {
+        **_kfold_arguments(),
+        "save_dir": str(tmp_path),
+        "train_rows": 4,
+        "folds": [0],
+    }
+    path.write_text(json.dumps(legacy), encoding="utf-8")
+
+    result = inspect_artifact(path)
+
+    assert result["valid"] is True
+    assert result["artifactType"] == TRAINING_CONFIG_ARTIFACT_TYPE
+    assert result["schemaVersion"] == "legacy-unversioned"
+    assert str(tmp_path) not in json.dumps(result)
+
+
+def test_inspect_rule_named_config_is_not_misclassified(tmp_path):
+    path = tmp_path / "config.json"
+    selected = {"method": "per_class_thresholds", "thresholds": [0.5] * 9, "accuracy": 0.75}
+    write_rule_artifact(path, make_rule_payload(selected, num_classes=9))
+
+    result = inspect_artifact(path)
+
+    assert result["valid"] is True
+    assert result["artifactType"] == "inference-rule"
 
 
 @pytest.mark.parametrize("kind", ["checkpoint", "oof", "rule", "cache", "aggregate", "validation"])
@@ -225,7 +357,74 @@ def test_validate_run_manifest_checks_linked_artifacts_without_paths(tmp_path):
     assert result["details"]["artifactIndexPresent"] is False
     assert result["details"]["indexedArtifactCount"] == 0
     assert result["details"]["validatedArtifactCount"] == 4
+    assert result["details"]["auxiliaryOutputs"]["config"] == ["config.json"]
     assert str(tmp_path) not in json.dumps(result)
+
+
+def test_validate_run_manifest_checks_training_config_linkage(tmp_path):
+    path = _write_manifest(tmp_path, versioned_config=True)
+    config_path = tmp_path / "config.json"
+    config = json.loads(config_path.read_text(encoding="utf-8"))
+    config["runId"] = "other-run"
+    config["arguments"]["arch"] = "resnet34"
+    config["arguments"]["device"] = "cuda"
+    config["resolved"]["device"] = "cuda"
+    config["resolved"]["folds"] = [1]
+    config_path.write_text(json.dumps(config), encoding="utf-8")
+
+    result = validate_run_manifest(path)
+
+    assert result["valid"] is False
+    assert "config runId does not match manifest" in result["errors"]
+    assert "config arguments do not match manifest" in result["errors"]
+    assert "config resolved device does not match manifest" in result["errors"]
+    assert "config resolved folds do not match manifest" in result["errors"]
+    assert str(tmp_path) not in json.dumps(result)
+
+
+def test_validate_run_manifest_checks_training_config_workflow(tmp_path):
+    path = _write_manifest(tmp_path, versioned_config=True)
+    config = make_training_config_payload(
+        run_id="demo-run",
+        workflow="single-model",
+        arguments=_single_model_arguments(),
+        device="cpu",
+        amp=False,
+        train_rows=3,
+        validation_rows=1,
+    )
+    write_training_config(tmp_path / "config.json", config)
+
+    result = validate_run_manifest(path)
+
+    assert result["valid"] is False
+    assert "config workflow does not match manifest" in result["errors"]
+
+
+def test_validate_run_manifest_rejects_auxiliary_output_directory(tmp_path):
+    path = _write_manifest(tmp_path)
+    history_path = tmp_path / "history.json"
+    history_path.unlink()
+    history_path.mkdir()
+
+    result = validate_run_manifest(path)
+
+    assert result["valid"] is False
+    assert "history output is not a file: history.json" in result["errors"]
+    assert str(tmp_path) not in json.dumps(result)
+
+
+def test_validate_run_manifest_rejects_empty_output_without_directory_name(tmp_path):
+    path = _write_manifest(tmp_path)
+    manifest = json.loads(path.read_text(encoding="utf-8"))
+    manifest["outputs"]["history"] = ""
+    path.write_text(json.dumps(manifest), encoding="utf-8")
+
+    result = validate_run_manifest(path)
+
+    assert result["valid"] is False
+    assert "history references an unsafe path" in result["errors"]
+    assert tmp_path.name not in json.dumps(result)
 
 
 def test_validate_run_manifest_accepts_kfold_fold_metadata(tmp_path):
@@ -330,7 +529,12 @@ def test_validate_run_manifest_checks_v2_validation_probability_integrity(tmp_pa
 
 
 def test_validate_run_manifest_checks_v3_auxiliary_output_integrity(tmp_path):
-    path = _write_manifest(tmp_path, with_index=True, index_schema=ARTIFACT_INDEX_V3_SCHEMA)
+    path = _write_manifest(
+        tmp_path,
+        with_index=True,
+        index_schema=ARTIFACT_INDEX_V3_SCHEMA,
+        versioned_config=True,
+    )
     manifest = json.loads(path.read_text(encoding="utf-8"))
 
     result = validate_run_manifest(path)
@@ -345,6 +549,7 @@ def test_validate_run_manifest_checks_v3_auxiliary_output_integrity(tmp_path):
     assert set(auxiliary_entries) == {"config", "history"}
     assert all(entry["artifactType"] == "auxiliary-file" for entry in auxiliary_entries.values())
     assert all(entry["schemaVersion"] is None for entry in auxiliary_entries.values())
+    assert result["details"]["outputs"]["config"] == ["config.json"]
 
     config_path = tmp_path / "config.json"
     config_path.write_text('{"changed": true}', encoding="utf-8")
@@ -433,6 +638,14 @@ def test_build_artifact_index_rejects_unsafe_output_without_leaking_path(tmp_pat
 
     assert "filename in the run directory" in str(error.value)
     assert str(tmp_path) not in str(error.value)
+
+    with pytest.raises(ValueError, match="filename in the run directory"):
+        build_artifact_index(
+            "demo-run",
+            tmp_path,
+            {"history": ""},
+            schema_version=ARTIFACT_INDEX_V3_SCHEMA,
+        )
 
 
 def test_build_artifact_index_rejects_artifact_role_mismatch(tmp_path):

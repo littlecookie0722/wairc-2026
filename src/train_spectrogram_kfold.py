@@ -33,6 +33,7 @@ from .spectrogram import (
     make_loss,
 )
 from .train_spectrogram import make_dataset, make_loader, prediction_metrics, run_epoch, seed_everything
+from .training_config_artifact import make_training_config_payload, write_training_config
 
 
 DEFAULT_SAVE_DIR = OUTPUT_DIR / "spectrogram_kfold"
@@ -91,6 +92,34 @@ def make_splits(df: pd.DataFrame, n_splits: int, seed: int) -> list[tuple[np.nda
 
 def suffix(tag: str, fold: int) -> str:
     return f"_{tag}_fold{fold}" if tag else f"_fold{fold}"
+
+
+def build_completed_run_outputs(
+    results: list[dict[str, object]],
+    *,
+    summary_path: Path,
+    config_path: Path,
+) -> dict[str, object]:
+    """Declare every completed K-fold output using filenames local to the run."""
+    return {
+        "summary": summary_path.name,
+        "config": config_path.name,
+        "folds": [result["fold"] for result in results],
+        "checkpoints": [Path(str(result["model_path"])).name for result in results],
+        "oof": [Path(str(result["oof_path"])).name for result in results],
+        "history": [Path(str(result["history_path"])).name for result in results],
+    }
+
+
+def build_kfold_summary(results: list[dict[str, object]]) -> list[dict[str, object]]:
+    """Keep historical summary fields while removing local directory components."""
+    summary: list[dict[str, object]] = []
+    for result in results:
+        record = {key: value for key, value in result.items() if key != "history_path"}
+        for key in ("model_path", "oof_path"):
+            record[key] = Path(str(record[key])).name
+        summary.append(record)
+    return summary
 
 
 def train_fold(args: argparse.Namespace, df: pd.DataFrame, train_idx: np.ndarray, val_idx: np.ndarray, fold: int, device: torch.device) -> dict[str, object]:
@@ -194,7 +223,15 @@ def train_fold(args: argparse.Namespace, df: pd.DataFrame, train_idx: np.ndarray
     )
     metrics = prediction_metrics(best_probs.astype(np.float32), best_labels.astype(np.int32))
     print(f"Fold {fold} done: best_epoch={best_epoch} best_{args.select_metric}={best_metric:.5f} oof={oof_path}")
-    return {"fold": fold, "best_epoch": best_epoch, "best_metric": best_metric, "metrics": metrics, "model_path": str(model_path), "oof_path": str(oof_path)}
+    return {
+        "fold": fold,
+        "best_epoch": best_epoch,
+        "best_metric": best_metric,
+        "metrics": metrics,
+        "model_path": str(model_path),
+        "oof_path": str(oof_path),
+        "history_path": str(history_path),
+    }
 
 
 def main() -> None:
@@ -244,12 +281,17 @@ def main() -> None:
         splits = make_splits(df, args.n_splits, args.seed)
         folds = [args.fold] if args.fold is not None else list(range(args.n_splits))
 
-        config_payload = vars(args).copy()
-        config_payload.update({"device": str(device), "train_rows": len(df), "folds": folds})
-        (args.save_dir / f"config_{args.tag or 'default'}.json").write_text(
-            json.dumps(config_payload, indent=2, ensure_ascii=False, default=str),
-            encoding="utf-8",
+        config_path = args.save_dir / f"config_{args.tag or 'default'}.json"
+        config_payload = make_training_config_payload(
+            run_id=run_id,
+            workflow="k-fold",
+            arguments=manifest["arguments"],
+            device=str(device),
+            amp=device.type == "cuda" and not args.no_amp,
+            train_rows=len(df),
+            folds=folds,
         )
+        write_training_config(config_path, config_payload)
 
         results = []
         for fold in folds:
@@ -259,17 +301,16 @@ def main() -> None:
             results.append(train_fold(args, df, train_idx, val_idx, fold, device))
 
         summary_path = args.save_dir / f"summary_{args.tag or 'default'}.json"
-        summary_path.write_text(json.dumps(results, indent=2, ensure_ascii=False), encoding="utf-8")
+        summary_results = build_kfold_summary(results)
+        summary_path.write_text(json.dumps(summary_results, indent=2, ensure_ascii=False), encoding="utf-8")
         finalize_run_manifest_with_artifacts(
             manifest_path,
             "completed",
-            outputs={
-                "summary": summary_path.name,
-                "config": f"config_{args.tag or 'default'}.json",
-                "folds": [result["fold"] for result in results],
-                "checkpoints": [Path(str(result["model_path"])).name for result in results],
-                "oof": [Path(str(result["oof_path"])).name for result in results],
-            },
+            outputs=build_completed_run_outputs(
+                results,
+                summary_path=summary_path,
+                config_path=config_path,
+            ),
             artifact_index_schema=ARTIFACT_INDEX_V3_SCHEMA,
             metrics={
                 "folds": [

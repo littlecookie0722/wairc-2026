@@ -42,6 +42,7 @@ from .spectrogram import (
     make_loss,
     search_best_inference_rule,
 )
+from .training_config_artifact import make_training_config_payload, write_training_config
 from .validation_artifact import write_validation_artifact
 
 
@@ -295,9 +296,16 @@ def main() -> None:
         scheduler = WarmupCosineLR(optimizer, args.warmup_epochs, args.epochs, args.lr)
         scaler = GradScaler(device.type, enabled=use_amp)
 
-        config_payload = vars(args).copy()
-        config_payload.update({"device": str(device), "amp": use_amp, "train_rows": len(train_df), "val_rows": len(val_df)})
-        (args.save_dir / "config.json").write_text(json.dumps(config_payload, indent=2, ensure_ascii=False, default=str), encoding="utf-8")
+        config_payload = make_training_config_payload(
+            run_id=run_id,
+            workflow="single-model",
+            arguments=manifest["arguments"],
+            device=str(device),
+            amp=use_amp,
+            train_rows=len(train_df),
+            validation_rows=len(val_df),
+        )
+        write_training_config(args.save_dir / "config.json", config_payload)
 
         print(f"Device: {device}")
         if device.type == "cuda":

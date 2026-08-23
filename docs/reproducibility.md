@@ -48,12 +48,17 @@ At minimum, record:
 - Git commit and dirty working-tree state;
 - checkpoint, OOF, rule, submission, and validation output paths.
 
-The training scripts write configuration JSON, history JSON, checkpoint
-metadata, OOF files, and rule JSON. Model checkpoints written by the current
-training scripts use the `checkpoint-v1` schema and retain the original flat
-metadata fields for compatibility. The prediction entry points accept both
-this schema and older unversioned checkpoint dictionaries, normalizing the
-older case as `legacy-unversioned`. They now also write a `run-manifest.json`
+The training scripts write `training-config-v1` JSON, history JSON, checkpoint
+metadata, OOF files, and rule JSON. The configuration record contains the run
+ID, workflow, sanitized manifest arguments, and resolved device, AMP, row, and
+fold values without local input, output, or cache paths. It records the parsed
+run; it is not accepted as an executable configuration input. Historical flat
+configuration snapshots remain inspectable as `legacy-unversioned`. Model
+checkpoints written by the current training scripts use the `checkpoint-v1`
+schema and retain the original flat metadata fields for compatibility. The
+prediction entry points accept both this schema and older unversioned
+checkpoint dictionaries, normalizing the older case as `legacy-unversioned`.
+They also write a `run-manifest.json`
 (or a tag-specific `run-manifest_<tag>.json` for k-fold runs) using the
 `run-manifest-v1` schema. The manifest records a Git commit and dirty state,
 selected runtime versions, device information, transform/model/training
@@ -70,6 +75,11 @@ type, byte size, SHA-256 digest, schema when applicable, and fold/tag metadata
 when present, without absolute paths. Current single-model and K-fold training
 write v3. Existing `run-manifest-v1` files with v1, v2, or without an index
 remain valid.
+
+K-fold summaries retain the historical `model_path` and `oof_path` field names
+but current writers store only filenames in those values. Existing summaries
+with absolute values are not rewritten. Completed K-fold manifests declare
+each per-fold history file so v3 indexes cover all generated histories.
 
 After the training index is loaded, each training manifest also records a
 `dataset-fingerprint-v1` summary. It uses SHA-256 over normalized index
@@ -170,30 +180,33 @@ The unified CLI can inspect or validate an artifact without rewriting it:
     wairc artifact validate outputs/oof/oof_fold0.npz --json
 
 The command detects checkpoint, OOF, aggregate OOF, validation-prediction,
-inference-rule, and STFT cache files,
+training-configuration, inference-rule, and STFT cache files,
 reuses their existing compatibility loaders, reports the schema and a small
 path-redacted summary, and exits non-zero when validation fails. Legacy
-unversioned checkpoints, OOF files, rules, and shape-compatible caches are
-reported as `legacy-unversioned`; the command does not upgrade or mutate them.
+unversioned training configurations, checkpoints, OOF files, rules, and
+shape-compatible caches are reported as `legacy-unversioned`; the command does
+not upgrade or mutate them.
 
 For a completed training output directory, validate the run manifest and its
 linked artifacts together:
 
     wairc artifact validate-run outputs/models/run-manifest.json --json
 
-This read-only check resolves only manifest-declared filenames inside the
-manifest directory. It checks that declared outputs exist, linked checkpoint,
-OOF, rule, and validation-probability files use the expected artifact types,
-and that public class, STFT, fold, rule `source_files`, best-epoch, and metric
-metadata agree. When an artifact index is present, it additionally requires
+This read-only check resolves only manifest-declared regular files inside the
+manifest directory. It checks that linked checkpoint, OOF, rule,
+validation-probability, and versioned training-configuration files use the
+expected artifact types, and that public run, argument, class, STFT, fold,
+rule `source_files`, best-epoch, and metric metadata agree. When an artifact
+index is present, it additionally requires
 exact schema-specific declared-artifact coverage and checks the recorded type,
 schema when applicable, fold/tag metadata, byte size, and SHA-256 digest. V1
 covers checkpoints, OOF files, and rules; v2 also covers validation
 probabilities; v3 additionally covers config, history, and K-fold summary
-files. V3 auxiliary entries use the `auxiliary-file` type with no asserted
-content schema, so they are byte-integrity checked without being interpreted.
-Absolute paths and parent-directory traversal are
-rejected, and the JSON summary contains filenames only.
+files. V3 entries continue to represent config, history, and summary files as
+`auxiliary-file` with no asserted schema; `training-config-v1` linkage is
+validated separately before the index's byte-integrity checks. Absolute paths,
+parent-directory traversal, and directories in file roles are rejected, and
+the JSON summary contains filenames only.
 
 The `checkpoint-v1` envelope requires the model state dictionary, architecture,
 class count, positive STFT dimensions, and `stftProfile: "stft-v1"`. Prediction

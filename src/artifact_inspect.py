@@ -20,6 +20,11 @@ from .oof_aggregate_artifact import (
 from .oof_artifact import load_oof_artifact
 from .rule_artifact import LEGACY_RULE_SCHEMA, RULE_ARTIFACT_TYPE, RULE_SCHEMA, load_rule_artifact
 from .run_manifest import RUN_MANIFEST_SCHEMA
+from .training_config_artifact import (
+    TRAINING_CONFIG_ARTIFACT_TYPE,
+    TRAINING_CONFIG_SCHEMA,
+    load_training_config,
+)
 from .validation_artifact import VALIDATION_ARTIFACT_TYPE, VALIDATION_SCHEMA, load_validation_artifact
 
 
@@ -58,6 +63,8 @@ def inspect_artifact(path: Path) -> dict[str, Any]:
             result.update(_inspect_validation(path))
         elif kind == "cache":
             result.update(_inspect_cache(path))
+        elif kind == "training-config":
+            result.update(_inspect_training_config(path))
         elif kind == "rule":
             result.update(_inspect_rule(path))
         else:
@@ -74,7 +81,7 @@ def _detect_kind(path: Path) -> str:
     if suffix in CHECKPOINT_SUFFIXES:
         return "checkpoint"
     if suffix == ".json":
-        return "rule"
+        return _detect_json_kind(path)
     if suffix != ".npz":
         return "unknown"
 
@@ -106,6 +113,34 @@ def _detect_kind(path: Path) -> str:
     if {"x", "node_mask"}.issubset(keys):
         return "cache"
     return "unknown"
+
+
+def _detect_json_kind(path: Path) -> str:
+    try:
+        payload = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, json.JSONDecodeError):
+        return "rule"
+    if isinstance(payload, dict) and (
+        payload.get("schemaVersion") == TRAINING_CONFIG_SCHEMA
+        or payload.get("artifactType") == TRAINING_CONFIG_ARTIFACT_TYPE
+    ):
+        return "training-config"
+    config_name = path.name == "config.json" or (
+        path.name.startswith("config_") and path.name.endswith(".json")
+    )
+    if config_name and _looks_like_legacy_training_config(payload):
+        return "training-config"
+    return "rule"
+
+
+def _looks_like_legacy_training_config(payload: Any) -> bool:
+    if not isinstance(payload, dict):
+        return False
+    keys = set(payload)
+    common = {"arch", "epochs", "n_fft", "hop", "device", "train_rows"}
+    single_model = {"val_ratio", "val_rows"}
+    kfold = {"n_splits", "folds"}
+    return common.issubset(keys) and (single_model.issubset(keys) or kfold.issubset(keys))
 
 
 def _optional_npz_scalar_string(data: Any, key: str) -> str | None:
@@ -164,6 +199,19 @@ def _inspect_manifest(path: Path) -> dict[str, Any]:
                 continue
             if not artifact_path.exists():
                 errors.append(f"Missing {role} artifact {artifact_path.name}")
+                continue
+            if not artifact_path.is_file():
+                errors.append(f"{role} output is not a file: {artifact_path.name}")
+                continue
+            if role == "config" and _declares_training_config_v1(artifact_path):
+                summary = inspect_artifact(artifact_path)
+                if not summary["valid"]:
+                    errors.append(f"Invalid {role} artifact {artifact_path.name}")
+                    continue
+                if summary.get("artifactType") != TRAINING_CONFIG_ARTIFACT_TYPE:
+                    errors.append(f"Unexpected {role} artifact type for {artifact_path.name}")
+                    continue
+                loaded.setdefault(role, []).append((artifact_path, summary))
                 continue
             if role not in LINKED_OUTPUT_ROLES:
                 auxiliary_outputs.setdefault(role, []).append(artifact_path.name)
@@ -237,7 +285,7 @@ def _expected_artifact_type(role: str) -> str:
 
 def _resolve_manifest_output(manifest_path: Path, name: str) -> Path | None:
     candidate = Path(name)
-    if candidate.is_absolute() or candidate.name != name or name in {".", ".."}:
+    if not name or candidate.is_absolute() or candidate.name != name or name in {".", ".."}:
         return None
     resolved = (manifest_path.parent / candidate).resolve()
     try:
@@ -245,6 +293,17 @@ def _resolve_manifest_output(manifest_path: Path, name: str) -> Path | None:
     except ValueError:
         return None
     return resolved
+
+
+def _declares_training_config_v1(path: Path) -> bool:
+    try:
+        payload = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, json.JSONDecodeError):
+        return False
+    return isinstance(payload, dict) and (
+        payload.get("schemaVersion") == TRAINING_CONFIG_SCHEMA
+        or payload.get("artifactType") == TRAINING_CONFIG_ARTIFACT_TYPE
+    )
 
 
 def _validate_manifest_linkage(
@@ -277,6 +336,9 @@ def _validate_manifest_linkage(
         if expected_classes is not None and details.get("classes") != expected_classes:
             errors.append("validationProbabilities class count does not match manifest")
         _validate_validation_linkage(payload, details, errors)
+
+    for config_path, _ in loaded.get("config", []):
+        _validate_training_config_linkage(payload, config_path, errors)
 
     if output_paths.get("rule") and output_paths.get("oof"):
         for rule_path, _ in loaded.get("rule", []):
@@ -335,6 +397,41 @@ def _validate_validation_linkage(payload: dict[str, Any], details: dict[str, Any
             errors.append("validationProbabilities metric value does not match manifest")
 
 
+def _validate_training_config_linkage(
+    manifest: dict[str, Any],
+    config_path: Path,
+    errors: list[str],
+) -> None:
+    config = load_training_config(config_path)
+    if config.get("runId") != manifest.get("runId"):
+        errors.append("config runId does not match manifest")
+
+    data = manifest.get("data")
+    split = data.get("split") if isinstance(data, dict) else None
+    expected_workflow = {
+        "train-validation": "single-model",
+        "k-fold": "k-fold",
+    }.get(split)
+    if config.get("workflow") != expected_workflow:
+        errors.append("config workflow does not match manifest")
+
+    if config.get("arguments") != manifest.get("arguments"):
+        errors.append("config arguments do not match manifest")
+
+    resolved = config.get("resolved")
+    resolved = resolved if isinstance(resolved, dict) else {}
+    runtime = manifest.get("runtime")
+    expected_device = runtime.get("device") if isinstance(runtime, dict) else None
+    if resolved.get("device") != expected_device:
+        errors.append("config resolved device does not match manifest")
+
+    if config.get("workflow") == "k-fold":
+        training = manifest.get("training")
+        expected_folds = training.get("folds") if isinstance(training, dict) else None
+        if resolved.get("folds") != expected_folds:
+            errors.append("config resolved folds do not match manifest")
+
+
 def _manifest_transform(payload: dict[str, Any]) -> dict[str, int | str]:
     transform = payload.get("transform")
     if not isinstance(transform, dict):
@@ -381,6 +478,7 @@ def _validate_artifact_index(
         ARTIFACT_INDEX_V2_SCHEMA,
         ARTIFACT_INDEX_V3_SCHEMA,
         AUXILIARY_ARTIFACT_TYPE,
+        AUXILIARY_OUTPUT_ROLES,
         INDEXED_OUTPUT_ROLES_V3,
         file_sha256,
         indexed_output_roles,
@@ -441,7 +539,18 @@ def _validate_artifact_index(
             continue
         seen.add(key)
         loaded_entry = loaded_by_key.get(key)
-        if loaded_entry is None and role not in LINKED_OUTPUT_ROLES:
+        if schema_version == ARTIFACT_INDEX_V3_SCHEMA and role in AUXILIARY_OUTPUT_ROLES:
+            auxiliary_path = _resolve_manifest_output(manifest_path, file_name)
+            if auxiliary_path is not None and auxiliary_path.is_file():
+                loaded_entry = (
+                    auxiliary_path,
+                    {
+                        "artifactType": AUXILIARY_ARTIFACT_TYPE,
+                        "schemaVersion": None,
+                        "details": {},
+                    },
+                )
+        elif loaded_entry is None and role not in LINKED_OUTPUT_ROLES:
             auxiliary_path = _resolve_manifest_output(manifest_path, file_name)
             if auxiliary_path is not None and auxiliary_path.is_file():
                 loaded_entry = (
@@ -620,6 +729,30 @@ def _inspect_rule(path: Path) -> dict[str, Any]:
     elif isinstance(thresholds, list):
         details["numClasses"] = len(thresholds)
     return _valid_summary(artifact_type=str(artifact_type), schema=str(schema), details=details)
+
+
+def _inspect_training_config(path: Path) -> dict[str, Any]:
+    config = load_training_config(path)
+    arguments = config.get("arguments")
+    resolved = config.get("resolved")
+    resolved = resolved if isinstance(resolved, dict) else {}
+    details: dict[str, Any] = {
+        "runId": config.get("runId"),
+        "workflow": config.get("workflow"),
+        "argumentCount": len(arguments) if isinstance(arguments, dict) else 0,
+        "device": resolved.get("device"),
+        "amp": resolved.get("amp"),
+        "trainRows": resolved.get("trainRows"),
+    }
+    if "validationRows" in resolved:
+        details["validationRows"] = resolved["validationRows"]
+    if "folds" in resolved:
+        details["folds"] = resolved["folds"]
+    return _valid_summary(
+        artifact_type=str(config["artifactType"]),
+        schema=str(config["schemaVersion"]),
+        details=details,
+    )
 
 
 def _read_cache_metadata(path: Path) -> dict[str, Any]:
