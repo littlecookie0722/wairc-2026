@@ -5,6 +5,10 @@ verified repository changes; they do not imply a release has been published.
 
 ## [Unreleased]
 
+No unreleased changes.
+
+## [0.18.0] - 2026-08-23
+
 ### Added
 
 - Single-model and K-fold training now write path-redacted
