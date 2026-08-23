@@ -255,6 +255,23 @@ was released on 2026-08-23 with the following verified capabilities:
   redacted loader errors harden benchmark and run-artifact validation without
   changing the competition workflow.
 
+## Released: v0.20.0 complete benchmark run verification
+
+[v0.20.0](https://github.com/littlecookie0722/wairc-2026/releases/tag/v0.20.0)
+was released on 2026-08-23 with the following verified capabilities:
+
+- `wairc benchmark verify-run RUN_DIR [--json]` verifies a report/manifest
+  pair together with all declared metrics and submission artifacts.
+- Run verification recomputes exact-match accuracy, macro F1, and per-class
+  recall from each submission against the fixed synthetic truth while
+  enforcing the synthetic sample-ID, binary-value, and label-count rules.
+- Resolved artifacts must be regular files inside the run directory. The
+  verifier remains path-redacted, ignores stale local path metadata after a
+  directory move, and never loads model files or generated IQ.
+- Existing v1 benchmark schemas, signature and fixture values,
+  `verify-report`, competition submission serialization, and the competition
+  workflow remain compatible.
+
 Only the released sections describe completed capability. All other items are
 intentions rather than completion claims; use GitHub issues and pull requests
 to discuss and implement individual items.

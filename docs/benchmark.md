@@ -100,7 +100,7 @@ generated run directory with:
 Add `--json` for a path-redacted machine-readable result. The command first
 applies the same `benchmark-report-v1` and `benchmark-manifest-v1` schema,
 linkage, path-safety, status, and deterministic-signature checks as
-`verify-report`. It then requires every metrics and submission artifact named
+`verify-report`. It then requires all metrics and submission artifacts named
 by the report, including every `robustness-small` condition, to be a regular
 file inside the run directory.
 

@@ -290,8 +290,8 @@ To check the generated result files as well as the report/manifest pair, run:
 
     wairc benchmark verify-run outputs/benchmark
 
-Add `--json` for machine-readable output. This command checks every metrics
-and submission artifact declared by the report, then recomputes exact-match
+Add `--json` for machine-readable output. This command checks all metrics and
+submission artifacts declared by the report, then recomputes exact-match
 accuracy, macro F1, and per-class recall from each submission against the fixed
 synthetic truth after enforcing the synthetic one- or two-label prediction
 rule. The recorded threshold is compared between the metrics file and report
