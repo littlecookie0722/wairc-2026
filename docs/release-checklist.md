@@ -32,9 +32,13 @@ real-data performance.
   demo, report verification, summaries, both fixture verification commands,
   and CPU compatibility probe pass there. Both synthetic profiles pass in the
   release matrix.
-- [ ] GitHub Actions passes on Python 3.10, 3.11, and 3.12 for the release
+- [x] GitHub Actions passes on Python 3.10, 3.11, and 3.12 for the release
   commit and tag, including package, source documentation, and isolated-wheel
-  checks on Python 3.12.
+  checks on Python 3.12. Release-commit run
+  [`32634929812`](https://github.com/littlecookie0722/wairc-2026/actions/runs/32634929812)
+  and tag run
+  [`32635097461`](https://github.com/littlecookie0722/wairc-2026/actions/runs/32635097461)
+  passed.
 - [x] Release contents are inspected for data, model weights, caches, secrets,
   and private paths.
 
@@ -45,9 +49,17 @@ real-data performance.
   `docs/releases/v0.19.0.md` are prepared.
 - [x] README and `ROADMAP.md` release text and links are prepared for
   `v0.19.0` publication.
-- [ ] Annotated tag `v0.19.0` points to the verified release commit.
-- [ ] GitHub release `v0.19.0` is published with verified notes, wheel/sdist
-  assets, and no private assets.
+- [x] Annotated tag `v0.19.0` points to the verified release commit
+  `427059391ca985d28c408a9ed8eba10bc5e68fdf`; tag CI run
+  [`32635097461`](https://github.com/littlecookie0722/wairc-2026/actions/runs/32635097461)
+  passed.
+- [x] GitHub release
+  [`v0.19.0`](https://github.com/littlecookie0722/wairc-2026/releases/tag/v0.19.0)
+  is published with verified notes, wheel/sdist assets, and no private assets.
+  The wheel SHA-256 is
+  `528982a63c255012ddf3033a20a060c27ddcdeb14a623a9c4afbcd153fcf633a`; the
+  source distribution SHA-256 is
+  `9f1af8e00ca887ae16243c94bd00e773178afef4c0f3c80b162dfe54a7229e70`.
 
 ## v0.18.0 verification
 
