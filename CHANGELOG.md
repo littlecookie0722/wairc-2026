@@ -5,6 +5,10 @@ verified repository changes; they do not imply a release has been published.
 
 ## [Unreleased]
 
+No unreleased changes.
+
+## [0.19.0] - 2026-08-23
+
 ### Added
 
 - `wairc benchmark verify-report` validates a `benchmark-report-v1` file,

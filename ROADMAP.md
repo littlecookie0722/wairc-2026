@@ -240,6 +240,21 @@ was released on 2026-08-23 with the following verified capabilities:
   artifact filenames instead of local paths, and file output roles reject
   directories and empty names.
 
+## Released: v0.19.0 benchmark report verification
+
+[v0.19.0](https://github.com/littlecookie0722/wairc-2026/releases/tag/v0.19.0)
+was released on 2026-08-23 with the following verified capabilities:
+
+- `wairc benchmark verify-report` validates paired `benchmark-report-v1` and
+  `benchmark-manifest-v1` files, including their schemas, linkage, canonical
+  artifacts, profile metrics, status, and deterministic signature.
+- `wairc benchmark summarize` now requires and verifies the original sibling
+  manifest before writing Markdown. Historical paired reports remain
+  supported, while report-only archives fail closed.
+- Cross-platform path checks, duplicate-key rejection, path-free run IDs, and
+  redacted loader errors harden benchmark and run-artifact validation without
+  changing the competition workflow.
+
 Only the released sections describe completed capability. All other items are
 intentions rather than completion claims; use GitHub issues and pull requests
 to discuss and implement individual items.
