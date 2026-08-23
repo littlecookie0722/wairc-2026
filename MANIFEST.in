@@ -12,26 +12,8 @@ include docs/public-api.md
 include docs/release-checklist.md
 include docs/reproducibility.md
 include docs/sigmf.md
-include docs/releases/v0.1.0.md
-include docs/releases/v0.2.0.md
-include docs/releases/v0.3.0.md
-include docs/releases/v0.4.0.md
-include docs/releases/v0.5.0.md
-include docs/releases/v0.6.0.md
-include docs/releases/v0.7.0.md
-include docs/releases/v0.8.0.md
-include docs/releases/v0.9.0.md
-include docs/releases/v0.10.0.md
-include docs/releases/v0.11.0.md
-include docs/releases/v0.12.0.md
-include docs/releases/v0.13.0.md
-include docs/releases/v0.14.0.md
-include docs/releases/v0.15.0.md
-include docs/releases/v0.16.0.md
-include docs/releases/v0.17.0.md
-include docs/releases/v0.18.0.md
-include docs/releases/v0.19.0.md
-include docs/releases/v0.20.0.md
+recursive-include docs/releases *.md
 recursive-include tests/fixtures/benchmark *.json
+recursive-include tests/fixtures/sigmf *.sigmf-meta
 include docs/冲高分STFT频谱图方案说明.md
 include docs/数据集说明.md

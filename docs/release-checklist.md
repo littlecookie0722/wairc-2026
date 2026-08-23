@@ -1,6 +1,6 @@
 # Release Checklist
 
-This document records the `v0.20.0`, `v0.19.0`, `v0.18.0`, `v0.17.0`, `v0.16.0`, `v0.15.0`, `v0.14.0`, `v0.13.0`, `v0.12.0`, `v0.11.0`, `v0.10.0`, `v0.9.0`, `v0.8.0`, `v0.7.0`, `v0.6.0`, `v0.5.0`, `v0.4.0`, `v0.3.0`, and `v0.2.0` release gates. A
+This document records the `v0.21.0`, `v0.20.0`, `v0.19.0`, `v0.18.0`, `v0.17.0`, `v0.16.0`, `v0.15.0`, `v0.14.0`, `v0.13.0`, `v0.12.0`, `v0.11.0`, `v0.10.0`, `v0.9.0`, `v0.8.0`, `v0.7.0`, `v0.6.0`, `v0.5.0`, `v0.4.0`, `v0.3.0`, and `v0.2.0` release gates. A
 checked item is backed by local or GitHub verification; it is not a claim about
 real-data performance.
 
@@ -12,6 +12,52 @@ real-data performance.
 - [x] The release preserves the 0..8 label mapping, interleaved IQ parsing,
   missing-node semantics, `stft-v1`, fold behavior, inference rules, ensemble
   weighting, checkpoint compatibility, and submission format.
+
+## v0.21.0 verification
+
+- [x] `python -m pytest` passes locally with 391 passed and one
+  symlink-escape regression skipped because the local Windows account cannot
+  create symlinks.
+- [x] `python scripts/smoke_test.py` passes locally.
+- [x] `python scripts/cpu_compatibility.py` passes locally, including the
+  eager/TorchScript CPU comparison.
+- [x] `ruff check src wairc_rf tests scripts` passes locally.
+- [x] `python -m compileall -q src wairc_rf archived_baselines` passes locally.
+- [x] Both synthetic benchmark profiles and both repository-authored fixture
+  verification commands pass locally.
+- [x] Feature push CI run
+  [`32648420055`](https://github.com/littlecookie0722/wairc-2026/actions/runs/32648420055)
+  and pull-request CI run
+  [`32648485280`](https://github.com/littlecookie0722/wairc-2026/actions/runs/32648485280)
+  passed.
+- [x] The provenance hardening feature merged as commit
+  [`680737881a8da9349d7bb8245e99350db09ebb80`](https://github.com/littlecookie0722/wairc-2026/commit/680737881a8da9349d7bb8245e99350db09ebb80).
+- [x] Feature-merge master CI run
+  [`32648679381`](https://github.com/littlecookie0722/wairc-2026/actions/runs/32648679381)
+  passed on Python 3.10, 3.11, and 3.12.
+- [x] Fresh source and wheel distributions build successfully; the source
+  distribution contains all release notes and all three repository-authored
+  test fixtures and passes its full packaged test suite, while the wheel passes
+  an installed-wheel audit outside the source tree with the provisioned local
+  runtime. Full dependency isolation remains part of the Python 3.12 CI gate.
+- [ ] Final release contents are inspected for competition data, trained model
+  weights, generated caches, private labels, secrets, and private paths.
+
+## v0.21.0 release metadata
+
+- [x] `pyproject.toml`, `src/__init__.py`, and `CITATION.cff` use `0.21.0`.
+- [x] `CHANGELOG.md`, compatibility and privacy boundaries, and
+  `docs/releases/v0.21.0.md` are prepared.
+- [x] README and `ROADMAP.md` release text and links are prepared for
+  `v0.21.0` publication.
+- [ ] Record the verified release commit after the release-preparation change
+  merges and confirm its GitHub Actions run passes.
+- [ ] Create and push annotated tag `v0.21.0` at the verified release commit.
+- [ ] Record and verify the tag-triggered GitHub Actions run.
+- [ ] Publish the non-draft, non-prerelease GitHub Release with verified notes,
+  wheel/source-distribution assets, and no private assets.
+- [ ] Download the published wheel and source distribution, verify them, and
+  record their public SHA-256 digests.
 
 ## v0.20.0 verification
 

@@ -54,6 +54,10 @@ jobs:
         if: matrix.run_quality
         run: ruff check src wairc_rf tests scripts
 
+      - name: Compile Python sources
+        if: matrix.run_quality
+        run: python -m compileall -q src wairc_rf archived_baselines
+
       - name: Test
         run: python -m pytest
 
@@ -110,29 +114,49 @@ jobs:
           import glob
           import os
           import tarfile
+          from pathlib import Path, PurePosixPath
 
           archive = glob.glob(os.path.join(os.environ["DIST_DIR"], "*.tar.gz"))
           assert len(archive) == 1, archive
           with tarfile.open(archive[0]) as source:
-              names = source.getnames()
+              members = source.getmembers()
+          names = [member.name for member in members]
           assert any(name.endswith("/docs/public-api.md") for name in names)
           assert any(name.endswith("/docs/benchmark.md") for name in names)
-          assert any(name.endswith("/docs/releases/v0.7.0.md") for name in names)
-          assert any(name.endswith("/docs/releases/v0.8.0.md") for name in names)
-          assert any(name.endswith("/docs/releases/v0.9.0.md") for name in names)
-          assert any(name.endswith("/docs/releases/v0.10.0.md") for name in names)
-          assert any(name.endswith("/docs/releases/v0.11.0.md") for name in names)
-          assert any(name.endswith("/docs/releases/v0.12.0.md") for name in names)
-          assert any(name.endswith("/docs/releases/v0.13.0.md") for name in names)
-          assert any(name.endswith("/docs/releases/v0.14.0.md") for name in names)
-          assert any(name.endswith("/docs/releases/v0.15.0.md") for name in names)
-          assert any(name.endswith("/docs/releases/v0.16.0.md") for name in names)
-          assert any(name.endswith("/docs/releases/v0.17.0.md") for name in names)
-          assert any(name.endswith("/docs/releases/v0.18.0.md") for name in names)
-          assert any(name.endswith("/docs/releases/v0.19.0.md") for name in names)
-          assert any(name.endswith("/docs/releases/v0.20.0.md") for name in names)
-          assert any(name.endswith("/tests/fixtures/benchmark/synthetic_iq_v1.json") for name in names)
-          assert any(name.endswith("/tests/fixtures/benchmark/synthetic_iq_robustness_v1.json") for name in names)
+          expected_release_notes = {
+              path.as_posix()
+              for path in Path("docs/releases").glob("v*.md")
+              if path.is_file()
+          }
+          actual_release_notes = set()
+          expected_fixtures = {
+              path.as_posix()
+              for path in Path("tests/fixtures").rglob("*")
+              if path.is_file()
+          }
+          actual_fixtures = set()
+          for member in members:
+              archive_path = PurePosixPath(member.name)
+              relative_path = PurePosixPath(*archive_path.parts[1:])
+              if (
+                  member.isfile()
+                  and relative_path.parent == PurePosixPath("docs/releases")
+                  and relative_path.match("v*.md")
+              ):
+                  actual_release_notes.add(relative_path.as_posix())
+              if (
+                  member.isfile()
+                  and relative_path.is_relative_to(PurePosixPath("tests/fixtures"))
+              ):
+                  actual_fixtures.add(relative_path.as_posix())
+          assert actual_release_notes == expected_release_notes, {
+              "missing": sorted(expected_release_notes - actual_release_notes),
+              "unexpected": sorted(actual_release_notes - expected_release_notes),
+          }
+          assert actual_fixtures == expected_fixtures, {
+              "missing": sorted(expected_fixtures - actual_fixtures),
+              "unexpected": sorted(actual_fixtures - expected_fixtures),
+          }
           PY
 
       - name: Verify wheel from an isolated directory

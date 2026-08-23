@@ -15,7 +15,9 @@ Commands run:
 
     python -m pytest
     python scripts/smoke_test.py
-    ruff check src tests scripts
+    python scripts/cpu_compatibility.py
+    ruff check src wairc_rf tests scripts
+    python -m compileall -q src wairc_rf archived_baselines
 
 Data-backed checks, if applicable:
 

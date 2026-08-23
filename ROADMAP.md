@@ -272,6 +272,27 @@ was released on 2026-08-23 with the following verified capabilities:
   `verify-report`, competition submission serialization, and the competition
   workflow remain compatible.
 
+## Released: v0.21.0 strict provenance JSON validation
+
+[v0.21.0](https://github.com/littlecookie0722/wairc-2026/releases/tag/v0.21.0)
+was released on 2026-08-23 with the following verified capabilities:
+
+- Provenance and benchmark readers share strict UTF-8 JSON parsing that rejects
+  duplicate object keys, non-standard non-finite constants, and numeric
+  literals that overflow to non-finite values at any nesting depth.
+- Current provenance, rule, training-configuration, synthetic-demo, and
+  benchmark writers reject non-finite values and non-string object keys before
+  writing, keeping their output acceptable to current strict readers.
+- `wairc artifact validate-run` closes the documented `run-manifest-v1`
+  top-level field set and requires exact artifact-index and index-entry
+  envelopes, preventing undeclared private metadata from being accepted.
+- Parser and schema failures remain path-redacted, and malformed benchmark
+  fixtures produce a controlled CLI validation failure without a chained
+  traceback.
+- Existing schema identifiers, valid finite serialization, benchmark fixture
+  signatures, competition data handling, STFT behavior, label mapping,
+  training, inference, and submission contracts remain compatible.
+
 Only the released sections describe completed capability. All other items are
 intentions rather than completion claims; use GitHub issues and pull requests
 to discuss and implement individual items.
