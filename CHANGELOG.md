@@ -5,7 +5,42 @@ verified repository changes; they do not imply a release has been published.
 
 ## [Unreleased]
 
-No unreleased changes.
+### Added
+
+- `wairc benchmark verify-report` validates a `benchmark-report-v1` file,
+  its safely referenced `benchmark-manifest-v1` file, and the deterministic
+  SHA-256 over the manifest and metrics without reading competition data.
+
+### Fixed
+
+- `wairc benchmark summarize` now rejects metrics inconsistent with the
+  recorded digest, mismatched or malformed manifests, invalid signatures and
+  statuses, and absolute or parent-traversing Windows/POSIX paths before
+  writing Markdown.
+- Human-readable `wairc artifact validate-run` output now prints each linkage
+  or artifact-index error instead of reporting only the error count.
+- Run-manifest and artifact-index output names now use the same cross-platform
+  filename checks, rejecting Windows/POSIX absolute or nested paths, traversal,
+  control characters, Windows device names, and alternate data streams without
+  echoing unsafe values.
+- Run-manifest creation, indexing, and validation now require path-free,
+  printable run identifiers; validation also rejects unknown status values and
+  normalizes unsafe loader errors before human-readable output.
+
+### Compatibility
+
+- `benchmark-report-v1`, `benchmark-manifest-v1`, the deterministic-signature
+  formula, profile inputs, generated metrics, and both frozen fixture
+  signatures are unchanged. Verification detects consistency, not publisher
+  identity or authenticity. Competition data, labels, STFT, training, fold,
+  inference, checkpoint, and submission behavior are unchanged.
+- `wairc benchmark summarize` now requires the report's original, safely
+  referenced manifest so it can verify the existing digest before rendering.
+  Historical report/manifest pairs remain supported, but a report copied or
+  archived without its manifest is rejected and no summary is written.
+- Custom run IDs containing path separators, drive prefixes, or control
+  characters are now rejected before a run manifest or artifact index is
+  written. Existing path-free printable identifiers are unchanged.
 
 ## [0.18.0] - 2026-08-23
 

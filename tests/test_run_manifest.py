@@ -50,6 +50,21 @@ def test_run_manifest_sanitizes_inline_paths():
     assert manifest["command"][-1] == "--cache-dir=<cache_dir>"
 
 
+@pytest.mark.parametrize("run_id", (r"C:\Users\alice\private", "/home/alice/private", "run\x1b[31m"))
+def test_run_manifest_rejects_unsafe_run_ids(run_id):
+    with pytest.raises(ValueError, match="path-free printable identifier"):
+        create_run_manifest(
+            run_id=run_id,
+            command=["python", "-m", "src.train_spectrogram"],
+            args={},
+            data={},
+            transform={},
+            model={},
+            training={},
+            device="cpu",
+        )
+
+
 def test_run_manifest_can_be_finalized(tmp_path):
     path = tmp_path / "run-manifest.json"
     manifest = create_run_manifest(

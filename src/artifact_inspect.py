@@ -5,11 +5,12 @@ from __future__ import annotations
 import json
 import math
 import re
-from pathlib import Path
+from pathlib import Path, PurePosixPath, PureWindowsPath
 from typing import Any
 
 import numpy as np
 
+from .artifact_index import _is_safe_output_filename
 from .cache_artifact import CACHE_ARTIFACT_TYPE, CACHE_SCHEMA, LEGACY_CACHE_SCHEMA, load_cache_artifact
 from .checkpoint import load_checkpoint
 from .oof_aggregate_artifact import (
@@ -19,7 +20,7 @@ from .oof_aggregate_artifact import (
 )
 from .oof_artifact import load_oof_artifact
 from .rule_artifact import LEGACY_RULE_SCHEMA, RULE_ARTIFACT_TYPE, RULE_SCHEMA, load_rule_artifact
-from .run_manifest import RUN_MANIFEST_SCHEMA
+from .run_manifest import RUN_MANIFEST_SCHEMA, _validate_run_id
 from .training_config_artifact import (
     TRAINING_CONFIG_ARTIFACT_TYPE,
     TRAINING_CONFIG_SCHEMA,
@@ -31,6 +32,17 @@ from .validation_artifact import VALIDATION_ARTIFACT_TYPE, VALIDATION_SCHEMA, lo
 CHECKPOINT_SUFFIXES = {".ckpt", ".pt", ".pth"}
 MANIFEST_NAMES = {"run-manifest.json"}
 LINKED_OUTPUT_ROLES = {"checkpoint", "checkpoints", "oof", "rule", "validationProbabilities"}
+_SAFE_OUTPUT_ROLE = re.compile(r"[A-Za-z][A-Za-z0-9_-]{0,63}")
+
+
+def _safe_path_basename(path: Path | str) -> str:
+    raw_path = str(path)
+    windows_path = PureWindowsPath(raw_path)
+    if "\\" in raw_path or windows_path.drive:
+        name = windows_path.name
+    else:
+        name = PurePosixPath(raw_path).name
+    return name if name and name.isprintable() else "<redacted>"
 
 
 def inspect_artifact(path: Path) -> dict[str, Any]:
@@ -40,7 +52,7 @@ def inspect_artifact(path: Path) -> dict[str, Any]:
         "valid": False,
         "artifactType": "unknown",
         "schemaVersion": None,
-        "fileName": path.name,
+        "fileName": _safe_path_basename(path),
     }
     if not path.exists():
         result["error"] = "File does not exist"
@@ -160,7 +172,7 @@ def validate_run_manifest(path: Path) -> dict[str, Any]:
         "valid": False,
         "artifactType": "run-manifest",
         "schemaVersion": None,
-        "fileName": path.name,
+        "fileName": _safe_path_basename(path),
     }
     if not path.exists():
         result["error"] = "File does not exist"
@@ -181,9 +193,13 @@ def _inspect_manifest(path: Path) -> dict[str, Any]:
         raise ValueError("Run manifest must be a JSON object")
     if payload.get("schemaVersion") != RUN_MANIFEST_SCHEMA:
         raise ValueError("Run manifest must use run-manifest-v1 metadata")
-    run_id = payload.get("runId")
-    if not isinstance(run_id, str) or not run_id:
-        raise ValueError("Run manifest is missing runId")
+    try:
+        run_id = _validate_run_id(payload.get("runId"))
+    except ValueError as error:
+        raise ValueError("Run manifest runId must be a path-free printable identifier") from error
+    status = payload.get("status")
+    if status not in {"running", "completed", "failed"}:
+        raise ValueError("Run manifest has an unsupported status")
     outputs = payload.get("outputs", {})
     if not isinstance(outputs, dict):
         raise ValueError("Run manifest outputs must be an object")
@@ -230,7 +246,7 @@ def _inspect_manifest(path: Path) -> dict[str, Any]:
     indexed_count = _validate_artifact_index(payload, path, output_paths, loaded, errors)
     details = {
         "runId": run_id,
-        "status": payload.get("status"),
+        "status": status,
         "outputCount": sum(len(names) for names in output_paths.values()),
         "validatedArtifactCount": sum(len(entries) for entries in loaded.values()),
         "artifactIndexPresent": "artifactIndex" in payload,
@@ -258,6 +274,9 @@ def _manifest_output_paths(outputs: dict[str, Any]) -> tuple[dict[str, list[str]
     output_paths: dict[str, list[str]] = {}
     errors: list[str] = []
     for role, value in outputs.items():
+        if not isinstance(role, str) or _SAFE_OUTPUT_ROLE.fullmatch(role) is None:
+            errors.append("Run manifest contains an unsafe output role")
+            continue
         if role == "folds" and isinstance(value, list) and all(
             isinstance(item, int) and not isinstance(item, bool) for item in value
         ):
@@ -284,10 +303,9 @@ def _expected_artifact_type(role: str) -> str:
 
 
 def _resolve_manifest_output(manifest_path: Path, name: str) -> Path | None:
-    candidate = Path(name)
-    if not name or candidate.is_absolute() or candidate.name != name or name in {".", ".."}:
+    if not _is_safe_output_filename(name):
         return None
-    resolved = (manifest_path.parent / candidate).resolve()
+    resolved = (manifest_path.parent / name).resolve()
     try:
         resolved.relative_to(manifest_path.parent.resolve())
     except ValueError:
@@ -822,8 +840,9 @@ def _optional_int(value: Any) -> int | None:
 
 def _safe_error(error: Exception, path: Path) -> str:
     message = " ".join(str(error).split())
+    safe_name = _safe_path_basename(path)
     for candidate in (str(path.resolve()), str(path), path.as_posix()):
-        message = message.replace(candidate, path.name)
-    if re.search(r"(?i)(?:[a-z]:[\\/]|\\\\|/)", message):
+        message = message.replace(candidate, safe_name)
+    if not message.isprintable() or re.search(r"(?i)(?:[a-z]:[\\/]|\\\\|/)", message):
         message = "artifact failed validation"
     return f"{type(error).__name__}: {message}" if message else type(error).__name__

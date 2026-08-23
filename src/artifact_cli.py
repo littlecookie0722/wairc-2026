@@ -41,6 +41,8 @@ def _print_human(result: dict[str, Any]) -> None:
             print(f"- {key}: {json.dumps(value, ensure_ascii=True, sort_keys=True)}")
     if result.get("error"):
         print(f"- error: {result['error']}")
+    for error in result.get("errors", []):
+        print(f"- error: {error}")
 
 
 if __name__ == "__main__":

@@ -46,3 +46,29 @@ def test_cli_doctor_json_reports_runtime_contract(capsys):
     assert set(report["checks"]) == {"python", "torch", "torchvision", "cuda", "package"}
     assert report["checks"]["package"]["version"] == __version__
     assert isinstance(report["checks"]["cuda"]["available"], bool)
+
+
+def test_artifact_cli_human_output_lists_run_validation_errors(monkeypatch, capsys, tmp_path):
+    from src import artifact_cli
+
+    monkeypatch.setattr(
+        artifact_cli,
+        "validate_run_manifest",
+        lambda _path: {
+            "valid": False,
+            "artifactType": "run-manifest",
+            "schemaVersion": "run-manifest-v1",
+            "fileName": "run-manifest.json",
+            "details": {"errorCount": 2},
+            "errors": ["checkpoint metadata mismatch", "artifact index digest mismatch"],
+        },
+    )
+
+    with pytest.raises(SystemExit) as error:
+        artifact_cli.main(["validate-run", str(tmp_path / "run-manifest.json")])
+
+    assert error.value.code == 1
+    output = capsys.readouterr().out
+    assert "- error: checkpoint metadata mismatch" in output
+    assert "- error: artifact index digest mismatch" in output
+    assert tmp_path.name not in output
