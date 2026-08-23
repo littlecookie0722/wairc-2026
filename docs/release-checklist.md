@@ -33,9 +33,13 @@ real-data performance.
   and runs `wairc --version`, a generated `cpu-smoke` benchmark, and
   `verify-run` outside the source tree with the provisioned local runtime.
   Full dependency isolation remains part of the Python 3.12 CI gate.
-- [ ] GitHub Actions passes on Python 3.10, 3.11, and 3.12 for the release
+- [x] GitHub Actions passes on Python 3.10, 3.11, and 3.12 for the release
   commit and tag, including package, source documentation, and isolated-wheel
-  checks on Python 3.12.
+  checks on Python 3.12. Release-commit run
+  [`32642802582`](https://github.com/littlecookie0722/wairc-2026/actions/runs/32642802582)
+  and tag run
+  [`32642997456`](https://github.com/littlecookie0722/wairc-2026/actions/runs/32642997456)
+  passed.
 - [x] Release contents are inspected for data, model weights, caches, secrets,
   and private paths.
 
@@ -46,9 +50,17 @@ real-data performance.
   `docs/releases/v0.20.0.md` are prepared.
 - [x] README and `ROADMAP.md` release text and links are prepared for
   `v0.20.0` publication.
-- [ ] Annotated tag `v0.20.0` points to the verified release commit.
-- [ ] GitHub release `v0.20.0` is published with verified notes, wheel/sdist
-  assets, and no private assets.
+- [x] Annotated tag `v0.20.0` points to the verified release commit
+  `e19e72682a7bb502e9b0bfbda81c231a0d0bf85e`; tag CI run
+  [`32642997456`](https://github.com/littlecookie0722/wairc-2026/actions/runs/32642997456)
+  passed.
+- [x] GitHub release
+  [`v0.20.0`](https://github.com/littlecookie0722/wairc-2026/releases/tag/v0.20.0)
+  is published with verified notes, wheel/sdist assets, and no private assets.
+  The wheel SHA-256 is
+  `c96a208626b33a99f77dca7bc41ced10d2f2ac3332f570c8729be68716407005`; the
+  source distribution SHA-256 is
+  `0fa48b6e7e0f6431bd193f2610c081468a0c04d310545ee117bddcf497ff284f`.
 
 ## v0.19.0 verification
 
