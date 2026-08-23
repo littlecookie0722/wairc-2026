@@ -225,6 +225,21 @@ was released on 2026-08-23 with the following verified capabilities:
 - Auxiliary JSON entries use the path-safe `auxiliary-file` type without an
   asserted content schema; v1, v2, and no-index manifests remain valid.
 
+## Released: v0.18.0 training configuration provenance
+
+[v0.18.0](https://github.com/littlecookie0722/wairc-2026/releases/tag/v0.18.0)
+was released on 2026-08-23 with the following verified capabilities:
+
+- Single-model and K-fold training write path-redacted `training-config-v1`
+  output records with sanitized arguments and resolved device, AMP, row, and
+  fold values.
+- Artifact inspection validates versioned and historical flat training
+  configurations, while run validation checks current config linkage without
+  changing `artifact-index-v3` auxiliary-file semantics.
+- K-fold manifests declare every per-fold history, current summaries contain
+  artifact filenames instead of local paths, and file output roles reject
+  directories and empty names.
+
 Only the released sections describe completed capability. All other items are
 intentions rather than completion claims; use GitHub issues and pull requests
 to discuss and implement individual items.
