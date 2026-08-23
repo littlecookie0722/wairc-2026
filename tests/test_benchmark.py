@@ -149,6 +149,81 @@ def test_verify_benchmark_fixture_rejects_signature_mismatch_without_path_leak(t
     assert str(tmp_path) not in str(error.value)
 
 
+@pytest.mark.parametrize(
+    "case",
+    ("nested-duplicate", "nan", "infinity", "negative-infinity", "overflow"),
+)
+def test_verify_benchmark_fixture_rejects_ambiguous_json_before_running(
+    tmp_path, monkeypatch, case
+):
+    fixture = json.loads(FIXTURE.read_text(encoding="utf-8"))
+    if case == "nested-duplicate":
+        text = json.dumps(fixture)
+        text = text.replace(
+            '"expected": {',
+            '"expected": {"report_schema": "private-schema",',
+            1,
+        )
+    elif case != "overflow":
+        fixture["seed"] = {
+            "nan": float("nan"),
+            "infinity": float("inf"),
+            "negative-infinity": float("-inf"),
+        }[case]
+        text = json.dumps(fixture)
+    else:
+        fixture["seed"] = None
+        text = json.dumps(fixture).replace('"seed": null', '"seed": 1e400', 1)
+
+    fixture_path = tmp_path / "invalid-fixture.json"
+    fixture_path.write_text(text, encoding="utf-8")
+    output_dir = tmp_path / "must-not-exist"
+    called = False
+
+    def unexpected_run(*_args, **_kwargs):
+        nonlocal called
+        called = True
+        raise AssertionError("run_benchmark must not run for invalid fixture JSON")
+
+    monkeypatch.setattr("src.benchmark.run_benchmark", unexpected_run)
+
+    with pytest.raises(ValueError, match="not valid JSON") as error:
+        verify_benchmark_fixture(fixture_path, output_dir)
+
+    assert called is False
+    assert not output_dir.exists()
+    assert "private-schema" not in str(error.value)
+
+
+def test_verify_benchmark_fixture_cli_redacts_strict_json_failure(
+    tmp_path,
+    monkeypatch,
+    capsys,
+):
+    from src.benchmark import main
+
+    fixture_path = tmp_path / "invalid-fixture.json"
+    fixture_path.write_text('{"schemaVersion":"private","schemaVersion":"other"}', encoding="utf-8")
+    output_dir = tmp_path / "must-not-exist"
+
+    def unexpected_run(*_args, **_kwargs):
+        raise AssertionError("run_benchmark must not run for invalid fixture JSON")
+
+    monkeypatch.setattr("src.benchmark.run_benchmark", unexpected_run)
+
+    with pytest.raises(SystemExit) as error:
+        main(["verify-fixture", str(fixture_path), "--output-dir", str(output_dir)])
+
+    captured = capsys.readouterr()
+    output = captured.out + captured.err
+    assert error.value.code == 1
+    assert "Benchmark fixture verification failed" in output
+    assert "Traceback" not in output
+    assert "private" not in output
+    assert str(tmp_path) not in output
+    assert not output_dir.exists()
+
+
 def test_synthetic_benchmark_cli_accepts_profile_and_output_dir(tmp_path, capsys):
     from src.benchmark import main
 
@@ -586,13 +661,46 @@ def test_verify_benchmark_report_normalizes_json_recursion_error(tmp_path, monke
     def raise_recursion_error(_value, **_kwargs):
         raise RecursionError("private parser detail")
 
-    monkeypatch.setattr("src.benchmark.json.loads", raise_recursion_error)
+    monkeypatch.setattr("src.json_utils.json.loads", raise_recursion_error)
 
     result = verify_benchmark_report(report_path)
 
     assert result["valid"] is False
     assert result["error"] == "Referenced benchmark report is not valid JSON"
     assert "private" not in result["error"]
+
+
+@pytest.mark.parametrize("location", ("report", "manifest"))
+@pytest.mark.parametrize(
+    "value",
+    (
+        pytest.param(float("nan"), id="nan"),
+        pytest.param(float("inf"), id="infinity"),
+        pytest.param(float("-inf"), id="negative-infinity"),
+    ),
+)
+def test_verify_benchmark_report_rejects_nonstandard_json_constants(
+    tmp_path, cpu_benchmark_run_template, location, value
+):
+    output = _copy_benchmark_run(
+        cpu_benchmark_run_template,
+        tmp_path / f"{location}-nonstandard-number",
+    )
+    report_path = output / "benchmark-report.json"
+    if location == "report":
+        path = report_path
+        payload = json.loads(path.read_text(encoding="utf-8"))
+        payload["runtime_seconds"] = value
+    else:
+        path = output / "benchmark-manifest.json"
+        payload = json.loads(path.read_text(encoding="utf-8"))
+        payload["data"]["sample_rate_hz"] = value
+    path.write_text(json.dumps(payload), encoding="utf-8")
+
+    result = verify_benchmark_report(report_path)
+
+    assert result["valid"] is False
+    assert result["error"] == f"Referenced benchmark {location} is not valid JSON"
 
 
 @pytest.mark.parametrize("location", ("report-top", "report-nested", "manifest-nested"))
@@ -897,6 +1005,8 @@ def test_verify_benchmark_run_rejects_invalid_submission_rows(
         ("missing", "Referenced benchmark metrics artifact was not found"),
         ("directory", "Referenced benchmark metrics artifact must be a regular file"),
         ("duplicate-json", "Referenced benchmark metrics artifact is not valid JSON"),
+        ("nan-json", "Referenced benchmark metrics artifact is not valid JSON"),
+        ("infinity-json", "Referenced benchmark metrics artifact is not valid JSON"),
     ],
 )
 def test_verify_benchmark_run_rejects_unusable_metrics_files(
@@ -909,9 +1019,13 @@ def test_verify_benchmark_run_rejects_unusable_metrics_files(
     elif case == "directory":
         metrics_path.unlink()
         metrics_path.mkdir()
-    else:
+    elif case == "duplicate-json":
         text = metrics_path.read_text(encoding="utf-8")
         metrics_path.write_text('{"train_samples": 0,' + text.lstrip()[1:], encoding="utf-8")
+    else:
+        metrics = json.loads(metrics_path.read_text(encoding="utf-8"))
+        metrics["threshold"] = float("nan") if case == "nan-json" else float("inf")
+        metrics_path.write_text(json.dumps(metrics), encoding="utf-8")
 
     result = verify_benchmark_run(run_dir)
 

@@ -80,6 +80,25 @@ when present, without absolute paths. Current single-model and K-fold training
 write v3. Existing `run-manifest-v1` files with v1, v2, or without an index
 remain valid.
 
+Provenance JSON is parsed as strict UTF-8 JSON before its semantic checks.
+Every object key must be unique, and the Python JSON extensions `NaN`,
+`Infinity`, and `-Infinity` are rejected. Numeric literals whose magnitude
+overflows the parser to a non-finite value are rejected as well. This prevents
+a producer and consumer from choosing different values for the same key and
+prevents non-finite values from bypassing ordinary numeric comparisons.
+
+The accepted `run-manifest-v1` top-level names are closed to
+`schemaVersion`, `runId`, `status`, `createdAt`, `finishedAt`, `git`, `runtime`,
+`data`, `transform`, `model`, `training`, `command`, `arguments`, `outputs`,
+`artifactIndex`, `metrics`, and `error`; their existing status-dependent
+optionality is unchanged. An artifact index contains exactly `schemaVersion`,
+`runId`, `algorithm`, and `artifacts`. Each entry requires `role`, `fileName`,
+`artifactType`, `schemaVersion`, `sizeBytes`, and `sha256`; only `fold` and
+`tag` may be added when applicable. This closes the manifest top level and the
+index/index-entry envelopes without introducing a new schema version or
+changing the existing nested Git, runtime, data, transform, model, training,
+output, or metric contracts.
+
 K-fold summaries retain the historical `model_path` and `oof_path` field names
 but current writers store only filenames in those values. Existing summaries
 with absolute values are not rewritten. Completed K-fold manifests declare
@@ -214,6 +233,15 @@ directory. Absolute paths, either directory separator, parent traversal,
 control characters, Windows device names and alternate data streams, and
 directories in file roles are rejected without echoing the unsafe value. The
 JSON summary contains filenames only.
+
+Validation fails before linkage or digest results are trusted when a consumed
+JSON document contains a duplicate key, a non-standard non-finite constant, or
+an undeclared manifest/index field. Parser and field-closure errors are generic
+and path-redacted: they do not repeat the offending key, value, constant, or
+selected local manifest path. Existing valid `run-manifest-v1` files, all three
+artifact-index versions, and manifests without an index remain compatible.
+Historical files that depended on duplicate-key last-value behavior,
+`NaN`/`Infinity`, or ignored extension fields are intentionally rejected.
 
 The `checkpoint-v1` envelope requires the model state dictionary, architecture,
 class count, positive STFT dimensions, and `stftProfile: "stft-v1"`. Prediction

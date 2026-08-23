@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import json
 import math
 import re
 from pathlib import Path, PurePosixPath, PureWindowsPath
@@ -10,9 +9,15 @@ from typing import Any
 
 import numpy as np
 
-from .artifact_index import _is_safe_output_filename
+from .artifact_index import (
+    ARTIFACT_INDEX_ENTRY_OPTIONAL_FIELDS,
+    ARTIFACT_INDEX_ENTRY_REQUIRED_FIELDS,
+    ARTIFACT_INDEX_FIELDS,
+    _is_safe_output_filename,
+)
 from .cache_artifact import CACHE_ARTIFACT_TYPE, CACHE_SCHEMA, LEGACY_CACHE_SCHEMA, load_cache_artifact
 from .checkpoint import load_checkpoint
+from .json_utils import StrictJsonError, load_strict_json
 from .oof_aggregate_artifact import (
     OOF_AGGREGATE_ARTIFACT_TYPE,
     OOF_AGGREGATE_SCHEMA,
@@ -20,7 +25,7 @@ from .oof_aggregate_artifact import (
 )
 from .oof_artifact import load_oof_artifact
 from .rule_artifact import LEGACY_RULE_SCHEMA, RULE_ARTIFACT_TYPE, RULE_SCHEMA, load_rule_artifact
-from .run_manifest import RUN_MANIFEST_SCHEMA, _validate_run_id
+from .run_manifest import RUN_MANIFEST_SCHEMA, _validate_run_id, validate_run_manifest_fields
 from .training_config_artifact import (
     TRAINING_CONFIG_ARTIFACT_TYPE,
     TRAINING_CONFIG_SCHEMA,
@@ -129,8 +134,8 @@ def _detect_kind(path: Path) -> str:
 
 def _detect_json_kind(path: Path) -> str:
     try:
-        payload = json.loads(path.read_text(encoding="utf-8"))
-    except (OSError, json.JSONDecodeError):
+        payload = load_strict_json(path)
+    except (OSError, StrictJsonError):
         return "rule"
     if isinstance(payload, dict) and (
         payload.get("schemaVersion") == TRAINING_CONFIG_SCHEMA
@@ -188,11 +193,7 @@ def validate_run_manifest(path: Path) -> dict[str, Any]:
 
 
 def _inspect_manifest(path: Path) -> dict[str, Any]:
-    payload = json.loads(path.read_text(encoding="utf-8"))
-    if not isinstance(payload, dict):
-        raise ValueError("Run manifest must be a JSON object")
-    if payload.get("schemaVersion") != RUN_MANIFEST_SCHEMA:
-        raise ValueError("Run manifest must use run-manifest-v1 metadata")
+    payload = validate_run_manifest_fields(load_strict_json(path))
     try:
         run_id = _validate_run_id(payload.get("runId"))
     except ValueError as error:
@@ -315,9 +316,11 @@ def _resolve_manifest_output(manifest_path: Path, name: str) -> Path | None:
 
 def _declares_training_config_v1(path: Path) -> bool:
     try:
-        payload = json.loads(path.read_text(encoding="utf-8"))
-    except (OSError, json.JSONDecodeError):
+        payload = load_strict_json(path)
+    except OSError:
         return False
+    except StrictJsonError as error:
+        raise ValueError("Config artifact is not valid unambiguous JSON") from error
     return isinstance(payload, dict) and (
         payload.get("schemaVersion") == TRAINING_CONFIG_SCHEMA
         or payload.get("artifactType") == TRAINING_CONFIG_ARTIFACT_TYPE
@@ -361,8 +364,8 @@ def _validate_manifest_linkage(
     if output_paths.get("rule") and output_paths.get("oof"):
         for rule_path, _ in loaded.get("rule", []):
             try:
-                payload_data = json.loads(rule_path.read_text(encoding="utf-8"))
-            except (OSError, json.JSONDecodeError):
+                payload_data = load_strict_json(rule_path)
+            except (OSError, StrictJsonError):
                 continue
             sources = payload_data.get("source_files")
             if isinstance(sources, list):
@@ -502,12 +505,14 @@ def _validate_artifact_index(
         indexed_output_roles,
     )
 
-    index = payload.get("artifactIndex")
-    if index is None:
+    if "artifactIndex" not in payload:
         return 0
+    index = payload["artifactIndex"]
     if not isinstance(index, dict):
         errors.append("artifactIndex must be an object")
         return 0
+    if set(index) != ARTIFACT_INDEX_FIELDS:
+        errors.append("artifactIndex fields do not match the declared schema")
     schema_version = index.get("schemaVersion")
     try:
         indexed_roles = indexed_output_roles(schema_version)
@@ -543,6 +548,14 @@ def _validate_artifact_index(
         if not isinstance(entry, dict):
             errors.append("artifactIndex entries must be objects")
             continue
+        entry_fields = set(entry)
+        if (
+            not ARTIFACT_INDEX_ENTRY_REQUIRED_FIELDS.issubset(entry_fields)
+            or entry_fields
+            - ARTIFACT_INDEX_ENTRY_REQUIRED_FIELDS
+            - ARTIFACT_INDEX_ENTRY_OPTIONAL_FIELDS
+        ):
+            errors.append("artifactIndex entry fields do not match the declared schema")
         role = entry.get("role")
         file_name = entry.get("fileName")
         if not isinstance(role, str) or role not in indexed_roles:
@@ -732,7 +745,7 @@ def _inspect_cache(path: Path) -> dict[str, Any]:
 
 
 def _inspect_rule(path: Path) -> dict[str, Any]:
-    payload = json.loads(path.read_text(encoding="utf-8"))
+    payload = load_strict_json(path)
     selected = load_rule_artifact(path)
     schema = payload.get("schemaVersion", LEGACY_RULE_SCHEMA)
     artifact_type = payload.get("artifactType", RULE_ARTIFACT_TYPE)

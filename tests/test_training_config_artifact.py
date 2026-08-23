@@ -128,6 +128,58 @@ def test_kfold_v1_round_trip_uses_conditional_folds(tmp_path):
     }
 
 
+@pytest.mark.parametrize("location", ("top-level", "arguments", "resolved"))
+def test_training_config_loader_rejects_duplicate_json_keys_recursively(tmp_path, location):
+    path = tmp_path / "duplicate-config.json"
+    text = json.dumps(make_single_payload())
+    if location == "top-level":
+        text = '{"runId":"private-run",' + text[1:]
+    elif location == "arguments":
+        text = text.replace('"arguments": {', '"arguments": {"seed": 1,', 1)
+    else:
+        text = text.replace('"resolved": {', '"resolved": {"device": "private-device",', 1)
+    path.write_text(text, encoding="utf-8")
+
+    with pytest.raises(ValueError, match="valid unambiguous JSON") as error:
+        load_training_config(path)
+
+    assert "private" not in str(error.value)
+
+
+@pytest.mark.parametrize(
+    "constant",
+    (
+        pytest.param("NaN", id="nan"),
+        pytest.param("Infinity", id="infinity"),
+        pytest.param("-Infinity", id="negative-infinity"),
+        pytest.param("1e400", id="positive-overflow"),
+        pytest.param("-1e400", id="negative-overflow"),
+    ),
+)
+def test_training_config_loader_rejects_non_finite_json_numbers(tmp_path, constant):
+    payload = make_single_payload()
+    payload["arguments"]["lr"] = None
+    path = tmp_path / "nonstandard-number-config.json"
+    text = json.dumps(payload).replace('"lr": null', f'"lr": {constant}', 1)
+    path.write_text(text, encoding="utf-8")
+
+    with pytest.raises(ValueError, match="valid unambiguous JSON"):
+        load_training_config(path)
+
+
+@pytest.mark.parametrize("value", (float("nan"), float("inf"), float("-inf")))
+def test_training_config_writer_does_not_overwrite_for_non_finite_values(tmp_path, value):
+    path = tmp_path / "config.json"
+    path.write_text("preserve me", encoding="utf-8")
+    payload = make_single_payload()
+    payload["arguments"]["lr"] = value
+
+    with pytest.raises(ValueError, match="valid unambiguous JSON"):
+        write_training_config(path, payload)
+
+    assert path.read_text(encoding="utf-8") == "preserve me"
+
+
 def test_loads_legacy_single_model_flat_config_without_paths(tmp_path):
     legacy = single_model_arguments()
     legacy.pop("run_id")

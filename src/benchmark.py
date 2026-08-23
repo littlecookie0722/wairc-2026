@@ -13,6 +13,7 @@ import numpy as np
 from sklearn.metrics import f1_score, recall_score
 
 from .config import NUM_CLASSES, RANDOM_SEED
+from .json_utils import StrictJsonError, dumps_strict_json, load_strict_json
 from .synthetic_demo import (
     CLASS_FREQUENCIES,
     DemoResult,
@@ -142,18 +143,6 @@ BENCHMARK_PROFILES = {
 }
 
 
-class _DuplicateJsonKeyError(ValueError):
-    pass
-
-
-def _unique_json_object(pairs: list[tuple[str, object]]) -> dict[str, object]:
-    value: dict[str, object] = {}
-    for key, item in pairs:
-        if key in value:
-            raise _DuplicateJsonKeyError
-        value[key] = item
-    return value
-
 _SUPPORTED_ROBUSTNESS_CONDITION_SEQUENCES = (
     ("baseline", "high-noise", "node0-missing"),
     (
@@ -208,7 +197,12 @@ class BenchmarkResult:
 
 
 def _canonical_json(value: object) -> bytes:
-    return json.dumps(value, ensure_ascii=True, sort_keys=True, separators=(",", ":")).encode("utf-8")
+    return dumps_strict_json(
+        value,
+        ensure_ascii=True,
+        sort_keys=True,
+        separators=(",", ":"),
+    ).encode("utf-8")
 
 
 def _condition_manifest(condition: BenchmarkCondition) -> dict[str, object]:
@@ -287,7 +281,8 @@ def _signature(manifest: dict[str, object], metrics: dict[str, object]) -> str:
 
 
 def _write_json(path: Path, value: object) -> None:
-    path.write_text(json.dumps(value, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+    encoded = dumps_strict_json(value, ensure_ascii=False, indent=2) + "\n"
+    path.write_text(encoded, encoding="utf-8")
 
 
 def _number(value: object, field: str) -> float:
@@ -498,15 +493,12 @@ def _load_json_object(path: Path, kind: str) -> dict[str, object]:
     if not stat.S_ISREG(path_status.st_mode):
         raise ValueError(f"Referenced benchmark {kind} must be a regular file")
     try:
-        value = json.loads(
-            path.read_text(encoding="utf-8"),
-            object_pairs_hook=_unique_json_object,
-        )
+        value = load_strict_json(path)
     except FileNotFoundError:
         raise ValueError(f"Referenced benchmark {kind} was not found") from None
     except OSError:
         raise ValueError(f"Referenced benchmark {kind} could not be read") from None
-    except (json.JSONDecodeError, UnicodeError, RecursionError, _DuplicateJsonKeyError) as error:
+    except StrictJsonError as error:
         raise ValueError(f"Referenced benchmark {kind} is not valid JSON") from error
     if not isinstance(value, dict):
         raise ValueError(f"Referenced benchmark {kind} must be a JSON object")
@@ -886,12 +878,12 @@ def write_benchmark_summary(report_path: Path, output_path: Path | None = None) 
 def _load_benchmark_fixture(fixture_path: Path) -> dict[str, object]:
     fixture_path = Path(fixture_path)
     try:
-        fixture = json.loads(fixture_path.read_text(encoding="utf-8"))
+        fixture = load_strict_json(fixture_path)
     except FileNotFoundError:
         raise ValueError(f"Benchmark fixture {fixture_path.name!r} was not found") from None
     except OSError:
         raise ValueError(f"Benchmark fixture {fixture_path.name!r} could not be read") from None
-    except json.JSONDecodeError as error:
+    except StrictJsonError as error:
         raise ValueError(f"Benchmark fixture {fixture_path.name!r} is not valid JSON") from error
 
     if not isinstance(fixture, dict):
@@ -932,8 +924,8 @@ def _load_benchmark_fixture(fixture_path: Path) -> dict[str, object]:
 def verify_benchmark_fixture(fixture_path: Path, output_dir: Path) -> BenchmarkResult:
     fixture = _load_benchmark_fixture(fixture_path)
     result = run_benchmark(output_dir, profile=fixture["profile"], seed=fixture["seed"])
-    manifest = json.loads(Path(result.manifest_path).read_text(encoding="utf-8"))
-    report = json.loads(Path(result.report_path).read_text(encoding="utf-8"))
+    manifest = load_strict_json(Path(result.manifest_path))
+    report = load_strict_json(Path(result.report_path))
 
     for field in ("generator", "profile", "seed", "data", "transform", "training"):
         if fixture.get(field) != manifest.get(field):
@@ -1090,7 +1082,11 @@ def main(argv: list[str] | None = None) -> None:
         print(f"Benchmark summary: {output_path.resolve()}")
         return
     if args.action == "verify-fixture":
-        result = verify_benchmark_fixture(args.fixture_path, args.output_dir)
+        try:
+            result = verify_benchmark_fixture(args.fixture_path, args.output_dir)
+        except ValueError as error:
+            print(f"Benchmark fixture verification failed: {error}")
+            raise SystemExit(1) from None
         print("Benchmark fixture verified")
         print(f"Profile: {result.profile}")
         print(f"Deterministic signature: {result.deterministic_signature}")

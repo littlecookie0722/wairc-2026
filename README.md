@@ -46,7 +46,8 @@ ensemble inference -> 9-value submission
 - Versioned `cache-v1` STFT cache metadata with legacy cache loading.
 - `wairc artifact inspect` and `wairc artifact validate` commands for
   machine-readable artifact summaries and compatibility checks.
-- `wairc artifact validate-run` for read-only run-manifest linkage checks.
+- `wairc artifact validate-run` for strict, read-only run-manifest linkage
+  checks with unambiguous JSON and closed manifest/index field validation.
 - Optional `artifact-index-v1`, `artifact-index-v2`, or `artifact-index-v3`
   references in completed training manifests, with path-free SHA-256, size,
   schema, fold, and tag metadata. V2 additionally covers single-model
@@ -173,6 +174,15 @@ V1 covers checkpoints, OOF files, and rules; v2 also covers single-model
 validation probabilities; v3 additionally covers current config, history, and
 K-fold summary files. V3 continues to index those JSON files as
 `auxiliary-file`; versioned configuration semantics are validated separately.
+
+Provenance JSON must be valid UTF-8 with unique object keys and finite numeric
+values; duplicate keys, `NaN`, `Infinity`, `-Infinity`, and exponent overflow
+are rejected. A
+`run-manifest-v1` file may use only its documented top-level fields, artifact
+indexes use only their exact schema fields, and index entries allow only their
+required fields plus `fold` and `tag` when applicable. Validation errors for
+these boundaries do not echo unknown keys, untrusted values, or the selected
+local manifest path.
 
 Reusable transforms and label helpers are available from the stable Python
 namespace:

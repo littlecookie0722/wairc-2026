@@ -13,6 +13,11 @@ ARTIFACT_INDEX_V2_SCHEMA = "artifact-index-v2"
 ARTIFACT_INDEX_V3_SCHEMA = "artifact-index-v3"
 ARTIFACT_INDEX_SCHEMA = ARTIFACT_INDEX_V1_SCHEMA
 ARTIFACT_INDEX_ALGORITHM = "sha256"
+ARTIFACT_INDEX_FIELDS = frozenset({"schemaVersion", "runId", "algorithm", "artifacts"})
+ARTIFACT_INDEX_ENTRY_REQUIRED_FIELDS = frozenset(
+    {"role", "fileName", "artifactType", "schemaVersion", "sizeBytes", "sha256"}
+)
+ARTIFACT_INDEX_ENTRY_OPTIONAL_FIELDS = frozenset({"fold", "tag"})
 INDEXED_OUTPUT_ROLES = frozenset({"checkpoint", "checkpoints", "oof", "rule"})
 INDEXED_OUTPUT_ROLES_V2 = INDEXED_OUTPUT_ROLES | {"validationProbabilities"}
 INDEXED_OUTPUT_ROLES_V3 = INDEXED_OUTPUT_ROLES_V2 | {"config", "history", "summary"}
