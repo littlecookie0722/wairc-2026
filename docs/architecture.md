@@ -40,7 +40,7 @@ flowchart LR
 | src/train_spectrogram.py | Single-model training, validation metrics, checkpoint/rule outputs, and run manifest | CLI arguments and checkpoint fields |
 | src/train_spectrogram_kfold.py | Stratified/K-fold training, per-fold checkpoints/OOF files, and run manifest | fold indices, OOF fields, tag naming |
 | src/run_manifest.py | Sanitized `run-manifest-v1` provenance records for training runs | manifest schema and privacy boundary |
-| src/artifact_index.py | Content-addressed references for manifest-declared training artifacts | `artifact-index-v1`/`artifact-index-v2` schemas, output coverage, and path privacy |
+| src/artifact_index.py | Content-addressed references for manifest-declared training artifacts | `artifact-index-v1`/`artifact-index-v2`/`artifact-index-v3` schemas, output coverage, and path privacy |
 | src/checkpoint.py | Versioned model checkpoint metadata and legacy-compatible loading | `checkpoint-v1` fields and loader validation |
 | src/dataset_fingerprint.py | Root-independent SHA-256 summaries of normalized index metadata and referenced IQ content | `dataset-fingerprint-v1` schema and privacy boundary |
 | src/oof_artifact.py | Versioned per-fold out-of-fold predictions and legacy-compatible validation | `oof-v1` array and metadata contract |
@@ -118,12 +118,14 @@ requested, exactly nine values per prediction, and only integer 0/1 values.
   per-fold `oof-v1` artifacts, `rule-v1` inference rules, and `cache-v1` STFT
   caches. Rule search writes legacy-array-compatible `oof-aggregate-v1`
   probabilities with path-free source and weighting metadata. Newly completed
-  manifests optionally embed content-addressed artifact references. K-fold
-  training keeps `artifact-index-v1` for declared checkpoints, OOF files, and
-  rules. Single-model training uses `artifact-index-v2`, which adds its
-  `validation-predictions-v1` output. The artifact CLI validates their linkage,
-  metadata, size, and digest without interpreting auxiliary config/history
-  files. Existing v1 and no-index manifests remain valid.
+  manifests optionally embed content-addressed artifact references.
+  `artifact-index-v1` covers checkpoints, OOF files, and rules; v2 additionally
+  covers single-model `validation-predictions-v1` output. Current single-model
+  and K-fold training use `artifact-index-v3`, which also content-addresses
+  config, history, and K-fold summary files. The artifact CLI validates linked
+  model-artifact metadata and all indexed file sizes and digests; auxiliary
+  JSON contents are not interpreted. Existing v1, v2, and no-index manifests
+  remain valid.
 - Full-data training and public-test inference require competition data and
   are not part of CI.
 - Competition data and trained checkpoints are outside the repository's MIT

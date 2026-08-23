@@ -45,9 +45,11 @@ ensemble inference -> 9-value submission
 - `wairc artifact inspect` and `wairc artifact validate` commands for
   machine-readable artifact summaries and compatibility checks.
 - `wairc artifact validate-run` for read-only run-manifest linkage checks.
-- Optional `artifact-index-v1` or `artifact-index-v2` references in completed
-  training manifests, with path-free SHA-256, size, schema, fold, and tag
-  metadata. V2 additionally covers single-model validation probabilities.
+- Optional `artifact-index-v1`, `artifact-index-v2`, or `artifact-index-v3`
+  references in completed training manifests, with path-free SHA-256, size,
+  schema, fold, and tag metadata. V2 additionally covers single-model
+  validation probabilities; V3 also covers current configuration, history,
+  and K-fold summary files.
 - Public `RFNode`/`RFSample` contracts, `SyntheticDatasetAdapter`, and a strict
   competition CSV/NPZ adapter that preserves node order, sample rates, labels,
   and missing nodes.
@@ -142,9 +144,9 @@ linked checkpoint/OOF/rule artifacts, and compares their public class, STFT,
 fold, and OOF-source metadata. When an artifact index is present, it also
 verifies schema-specific exact coverage, type, schema, fold/tag metadata, byte
 size, and SHA-256 digest. V1 covers checkpoints, OOF files, and rules; v2 also
-covers single-model validation probabilities. Auxiliary files such as configs
-and histories are checked for existence but are not interpreted as model
-artifacts.
+covers single-model validation probabilities; v3 additionally covers current
+config, history, and K-fold summary files. Auxiliary files remain
+uninterpreted and are validated only for filename and byte-level integrity.
 
 Reusable transforms and label helpers are available from the stable Python
 namespace:
