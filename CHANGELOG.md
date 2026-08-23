@@ -5,10 +5,14 @@ verified repository changes; they do not imply a release has been published.
 
 ## [Unreleased]
 
+No unreleased changes.
+
+## [0.20.0] - 2026-08-23
+
 ### Added
 
-- `wairc benchmark verify-run RUN_DIR [--json]` checks every metrics and
-  submission artifact declared by a verified benchmark report and recomputes
+- `wairc benchmark verify-run RUN_DIR [--json]` checks all declared metrics
+  and submission artifacts in a verified benchmark report and recomputes
   exact-match accuracy, macro F1, and per-class recall from the submission
   against the fixed public synthetic truth.
 
